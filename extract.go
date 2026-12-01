@@ -65,6 +65,10 @@ type Proposal struct {
 	// und im anderen nicht, eine Befehlszeile anderer Länge. Mit Konflikten extrahiert Extract
 	// nicht.
 	Conflicts []string `json:"conflicts,omitempty"`
+	// Ambiguous nennt Eingaben, deren Bytes mehrere Ausführungen erzeugt haben, ohne dass sich eine
+	// als Herkunft ergibt. Sie bleiben ohne Kante; Extract extrahiert erst, wenn ProposeWith sie mit
+	// einem Link entschieden hat.
+	Ambiguous []Ambiguity `json:"ambiguous,omitempty"`
 }
 
 // Run ist eine Zusammenhangskomponente: Ausführungen, verbunden durch die Hashes, die zwischen
@@ -116,8 +120,37 @@ type ParamCandidate struct {
 	Values   map[string]string `json:"values"`
 }
 
+// Link legt ausdrücklich fest, woher eine Eingabe kam: aus der Ausführung Producer, oder — mit
+// leerem Producer — von außen. Ein Mensch gibt das an, wo Propose eine Eingabe als mehrdeutig
+// gemeldet hat oder wo ein Hash eine Kante zieht, die keine ist (kton-cockpit --cut).
+type Link struct {
+	Consumer string `json:"consumer"`
+	Slot     string `json:"slot"`
+	Producer string `json:"producer,omitempty"`
+}
+
+// Ambiguity ist eine Eingabe, deren Bytes mehr als eine andere Ausführung erzeugt hat, ohne dass
+// eine davon im selben Lauf liegt. Propose wählt keine: die Eingabe bleibt ohne Kante, und Extract
+// extrahiert nicht, solange ein Link sie nicht entscheidet. Gleiche Bytes sind keine Herkunft — eine
+// leere Datei, ein gemeinsamer Kopf, ein byte-gleich kopiertes Konfigurationsstück.
+type Ambiguity struct {
+	Step      string   `json:"step"`
+	Run       string   `json:"run"`
+	Execution string   `json:"execution"`
+	Slot      string   `json:"slot"`
+	Hash      string   `json:"hash"`
+	Producers []string `json:"producers"`
+}
+
+// EmptyHash ist der Hash leerer Bytes. Über ihn zieht Propose nie eine Kante: dass zwei Ausführungen
+// nichts geschrieben und nichts gelesen haben, verbindet sie nicht.
+var EmptyHash = HashOf(nil)
+
 // Propose ordnet Ausführungen zu Läufen und Steps und nennt die Kandidaten.
-func Propose(execs []Execution) (*Proposal, error) {
+func Propose(execs []Execution) (*Proposal, error) { return ProposeWith(execs, nil) }
+
+// ProposeWith ist Propose mit ausdrücklich festgelegten Herkünften. Ein Link gilt vor jeder Regel.
+func ProposeWith(execs []Execution, links []Link) (*Proposal, error) {
 	if len(execs) == 0 {
 		return nil, fmt.Errorf("keine Ausführungen")
 	}
@@ -153,13 +186,15 @@ func Propose(execs []Execution) (*Proposal, error) {
 		seenCalc[k] = id
 	}
 
-	// Wer hat welchen Hash erzeugt. Mehrere Erzeuger desselben Hashes sind Reproduktionen; für die
-	// Verdrahtung genügt einer, und genommen wird deterministisch der kleinste — aber nie der
-	// Verbraucher selbst: ein Step, der seine Eingabe unverändert weitergibt, hat dieselben Bytes als
-	// Ein- und Ausgabe, und aus sich selbst gespeist ist er trotzdem nicht.
-	producer := producers(byID)
+	// Woher jede Eingabe kam. Reproduktionen sind schon zusammengefasst; mehrere Erzeuger, die jetzt
+	// noch bleiben, sind verschiedene Berechnungen mit denselben Bytes, und zwischen ihnen wählt
+	// Propose nicht (resolveEdges).
+	edges, pending, err := resolveEdges(byID, links, p.Reproductions)
+	if err != nil {
+		return nil, err
+	}
 
-	runs := components(byID, producer)
+	runs := components(byID, edges)
 	runOf := map[string]string{}
 	for i, members := range runs {
 		r := Run{ID: fmt.Sprintf("run-%d", i+1), Executions: members}
@@ -194,7 +229,7 @@ func Propose(execs []Execution) (*Proposal, error) {
 	byKey := map[string]*group{}
 	for _, r := range p.Runs {
 		occurrence := map[string]int{}
-		for _, id := range topo(r.Executions, byID, producer) {
+		for _, id := range topo(r.Executions, edges) {
 			e := byID[id]
 			k := shape(e)
 			occurrence[k]++
@@ -241,7 +276,7 @@ func Propose(execs []Execution) (*Proposal, error) {
 				h := inputHash(byID[id], in.Slot)
 				hashes[run] = h
 				up := ""
-				if pid, ok := producer.of(h, id); ok && runOf[pid] == run {
+				if pid := edges[id][in.Slot]; pid != "" && runOf[pid] == run {
 					up = stepOf[pid] + ":" + outputSlot(byID[pid], h)
 				}
 				wiring[up] = true
@@ -287,8 +322,110 @@ func Propose(execs []Execution) (*Proposal, error) {
 			}
 		}
 	}
+	for _, a := range pending {
+		a.Step, a.Run = stepOf[a.Execution], runOf[a.Execution]
+		p.Ambiguous = append(p.Ambiguous, a)
+	}
 	p.Steps = canonicalOrder(p.Steps)
 	return p, nil
+}
+
+// resolveEdges sagt je Ausführung und Eingabeslot, welche Ausführung die Bytes erzeugt hat; fehlt
+// der Eintrag, kam die Eingabe von außen. Die Regeln, in dieser Reihenfolge:
+//
+//   - Ein Link entscheidet.
+//   - Leere Bytes verbinden nichts (EmptyHash).
+//   - Der Verbraucher selbst zählt nicht: ein Step, der seine Eingabe unverändert weitergibt, hat
+//     dieselben Bytes als Ein- und Ausgabe und ist trotzdem nicht aus sich selbst gespeist.
+//   - Ein einziger Erzeuger ist die Herkunft.
+//   - Bei mehreren gilt der eine, der über die eindeutigen Kanten schon mit dem Verbraucher
+//     verbunden ist. Liegt keiner oder mehr als einer dort, bleibt die Eingabe ohne Kante und wird
+//     als Ambiguity gemeldet — nie der kleinste, nie ein geratener.
+func resolveEdges(byID map[string]*Execution, links []Link, repro map[string][]string) (map[string]map[string]string, []Ambiguity, error) {
+	keptOf := map[string]string{}
+	for kept, dups := range repro {
+		for _, d := range dups {
+			keptOf[d] = kept
+		}
+	}
+	canon := func(id string) string {
+		if k, ok := keptOf[id]; ok {
+			return k
+		}
+		return id
+	}
+	edges := map[string]map[string]string{}
+	set := func(consumer, slot, producer string) {
+		if edges[consumer] == nil {
+			edges[consumer] = map[string]string{}
+		}
+		edges[consumer][slot] = producer
+	}
+	fixed := map[string]bool{}
+	for _, l := range links {
+		c := canon(l.Consumer)
+		e := byID[c]
+		if e == nil {
+			return nil, nil, fmt.Errorf("Link: keine Ausführung %s", l.Consumer)
+		}
+		h := inputHash(e, l.Slot)
+		if h == "" {
+			return nil, nil, fmt.Errorf("Link: %s hat keine Eingabe %q", l.Consumer, l.Slot)
+		}
+		if fixed[c+"\x00"+l.Slot] {
+			return nil, nil, fmt.Errorf("Link: %s/%s ist zweimal festgelegt", l.Consumer, l.Slot)
+		}
+		fixed[c+"\x00"+l.Slot] = true
+		if l.Producer == "" {
+			continue
+		}
+		pr := canon(l.Producer)
+		if pe := byID[pr]; pe == nil || pr == c || outputSlot(pe, h) == "" {
+			return nil, nil, fmt.Errorf("Link: %s hat die Eingabe %s/%s nicht erzeugt", l.Producer, l.Consumer, l.Slot)
+		}
+		set(c, l.Slot, pr)
+	}
+
+	idx := producers(byID)
+	var pending []Ambiguity
+	for _, id := range sortedKeysExec(byID) {
+		for _, in := range sortedFiles(byID[id].Inputs) {
+			if fixed[id+"\x00"+in.Slot] || in.Hash == EmptyHash {
+				continue
+			}
+			switch cands := idx.others(in.Hash, id); len(cands) {
+			case 0:
+			case 1:
+				set(id, in.Slot, cands[0])
+			default:
+				pending = append(pending, Ambiguity{Execution: id, Slot: in.Slot, Hash: in.Hash, Producers: cands})
+			}
+		}
+	}
+
+	// Die Mehrdeutigen gegen die Läufe, wie die eindeutigen Kanten sie bilden — alle gegen denselben
+	// Stand, damit die Reihenfolge nichts entscheidet.
+	root := map[string]string{}
+	for i, members := range components(byID, edges) {
+		for _, id := range members {
+			root[id] = fmt.Sprint(i)
+		}
+	}
+	var open []Ambiguity
+	for _, a := range pending {
+		var near []string
+		for _, c := range a.Producers {
+			if root[c] == root[a.Execution] {
+				near = append(near, c)
+			}
+		}
+		if len(near) == 1 {
+			set(a.Execution, a.Slot, near[0])
+			continue
+		}
+		open = append(open, a)
+	}
+	return edges, open, nil
 }
 
 // canonicalOrder bringt die Steps in eine Reihenfolge, die nur von ihnen selbst abhängt:
@@ -388,6 +525,15 @@ type Fetch func(hash string) ([]byte, error)
 func Extract(p *Proposal, execs []Execution, c Choice, fetch Fetch, dir string) (*Bundle, error) {
 	if len(p.Conflicts) > 0 {
 		return nil, fmt.Errorf("der Vorschlag hat Konflikte:\n  %s", strings.Join(p.Conflicts, "\n  "))
+	}
+	if len(p.Ambiguous) > 0 {
+		var lines []string
+		for _, a := range p.Ambiguous {
+			lines = append(lines, fmt.Sprintf("%s/%s in %s (%s): erzeugt von %s", a.Step, a.Slot, a.Run,
+				a.Execution, strings.Join(a.Producers, ", ")))
+		}
+		return nil, fmt.Errorf("der Vorschlag hat Eingaben mehrdeutiger Herkunft — ein Link entscheidet sie:\n  %s",
+			strings.Join(lines, "\n  "))
 	}
 	if c.Name == "" {
 		return nil, fmt.Errorf("das Paket braucht einen Namen")
@@ -581,7 +727,7 @@ func calculation(e *Execution) string {
 }
 
 // components teilt die Ausführungen in Läufe: verbunden ist, was einen Hash weitergab.
-func components(byID map[string]*Execution, producer producerIndex) [][]string {
+func components(byID map[string]*Execution, edges map[string]map[string]string) [][]string {
 	parent := map[string]string{}
 	var find func(string) string
 	find = func(x string) string {
@@ -593,16 +739,14 @@ func components(byID map[string]*Execution, producer producerIndex) [][]string {
 	for id := range byID {
 		parent[id] = id
 	}
-	for _, e := range byID {
-		for _, in := range e.Inputs {
-			if pid, ok := producer.of(in.Hash, e.ID); ok {
-				a, b := find(e.ID), find(pid)
-				if a != b {
-					if a < b {
-						parent[b] = a
-					} else {
-						parent[a] = b
-					}
+	for _, id := range sortedKeysExec(byID) {
+		for _, pid := range edges[id] {
+			a, b := find(id), find(pid)
+			if a != b {
+				if a < b {
+					parent[b] = a
+				} else {
+					parent[a] = b
 				}
 			}
 		}
@@ -623,7 +767,7 @@ func components(byID map[string]*Execution, producer producerIndex) [][]string {
 
 // topo ordnet die Ausführungen eines Laufs so, dass jeder Erzeuger vor seinen Verbrauchern steht;
 // bei Gleichstand nach Id.
-func topo(ids []string, byID map[string]*Execution, producer producerIndex) []string {
+func topo(ids []string, edges map[string]map[string]string) []string {
 	in := map[string]bool{}
 	for _, id := range ids {
 		in[id] = true
@@ -631,8 +775,8 @@ func topo(ids []string, byID map[string]*Execution, producer producerIndex) []st
 	deps := map[string]map[string]bool{}
 	for _, id := range ids {
 		deps[id] = map[string]bool{}
-		for _, f := range byID[id].Inputs {
-			if pid, ok := producer.of(f.Hash, id); ok && in[pid] {
+		for _, pid := range edges[id] {
+			if in[pid] {
 				deps[id][pid] = true
 			}
 		}
@@ -683,14 +827,15 @@ func producers(byID map[string]*Execution) producerIndex {
 	return idx
 }
 
-// of nennt den Erzeuger von hash, der nicht consumer ist.
-func (idx producerIndex) of(hash, consumer string) (string, bool) {
+// others nennt die Erzeuger von hash außer consumer.
+func (idx producerIndex) others(hash, consumer string) []string {
+	var out []string
 	for _, id := range idx[hash] {
-		if id != consumer {
-			return id, true
+		if id != consumer && (len(out) == 0 || out[len(out)-1] != id) {
+			out = append(out, id)
 		}
 	}
-	return "", false
+	return out
 }
 
 func inputHash(e *Execution, slot string) string {
