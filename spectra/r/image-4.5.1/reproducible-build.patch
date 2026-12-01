@@ -1,0 +1,64 @@
+--- a/src/library/tools/man/Rd2HTML.Rd
++++ b/src/library/tools/man/Rd2HTML.Rd
+@@ -170,9 +170,9 @@
+   For example, this man page was:
+   \enumerate{
+     \item built on
+-    \Sexpr[stage=build]{format(Sys.time(), "\%Y-\%m-\%d at \%H:\%M:\%S")},
++    \Sexpr[stage=build]{format(.POSIXct(as.numeric(Sys.getenv("SOURCE_DATE_EPOCH", as.character(unclass(Sys.time())))), tz = "UTC"), "\%Y-\%m-\%d at \%H:\%M:\%S")},
+     \item installed on
+-    \Sexpr[stage=install]{format(Sys.time(), "\%Y-\%m-\%d at \%H:\%M:\%S")}, and
++    \Sexpr[stage=install]{format(.POSIXct(as.numeric(Sys.getenv("SOURCE_DATE_EPOCH", as.character(unclass(Sys.time())))), tz = "UTC"), "\%Y-\%m-\%d at \%H:\%M:\%S")}, and
+     \item rendered on
+     \Sexpr[stage=render]{format(Sys.time(), "\%Y-\%m-\%d at \%H:\%M:\%S")}.
+   }
+--- a/src/library/methods/R/trace.R
++++ b/src/library/methods/R/trace.R
+@@ -452,7 +452,7 @@
+     }
+     setClass("sourceEnvironment", contains = "environment",
+              representation(packageName = "character", dateCreated = "POSIXt", sourceFile = "character"),
+-             prototype = prototype( packageName = "", dateCreated = Sys.time(), sourceFile = ""))
++             prototype = prototype( packageName = "", dateCreated = .POSIXct(as.numeric(Sys.getenv("SOURCE_DATE_EPOCH", as.character(unclass(Sys.time()))))), sourceFile = ""))
+     clList <- c(clList, "sourceEnvironment")
+     assign(".SealedClasses", c(get(".SealedClasses", envir), clList), envir)
+     setMethod("initialize", "traceable",
+--- a/src/library/tools/R/admin.R
++++ b/src/library/tools/R/admin.R
+@@ -172,10 +172,8 @@
+             stop(gettextf("cannot open directory '%s'", meta_dir))
+         package_info_dcf_file <- file.path(dir, p, "DESCRIPTION")
+         package_info_rds_file <- file.path(meta_dir, "package.rds")
+-        if(file_test("-nt",
+-                     package_info_rds_file,
+-                     package_info_dcf_file))
+-            next
++        ## always regenerate: skipping when the .rds is newer depends on whether both files were
++        ## written in the same second, so two builds could differ (reproducible builds)
+         saveRDS(.split_description(.read_description(package_info_dcf_file)),
+                  package_info_rds_file)
+     }
+--- a/src/library/Recommended/Makefile.in
++++ b/src/library/Recommended/Makefile.in
+@@ -51,15 +51,19 @@
+ .tgz.ts:
+ 	@$(ECHO) "begin installing recommended package" `basename $< .tgz`
+ 	@rm -f $@.out
++## Unpack into a fixed directory and install from there: R CMD INSTALL of a tarball unpacks into a
++## randomly named temporary directory, whose path ends up in the help metadata (reproducible builds)
++	@rm -rf "$(top_builddir)/rec-src/$*" && $(MKINSTALLDIRS) "$(top_builddir)/rec-src" && \
++	  gzip -dc $< | (cd "$(top_builddir)/rec-src" && tar -xf -)
+ ## Avoid user/site libraries, pass down MAKE
+ 	@if test -n "$(R_NO_BASE_COMPILE)"; then \
+ 	  MAKE="$(MAKE)" R_LIBS_USER=NULL R_LIBS_SITE=NULL \
+ 	  _R_CHECK_INSTALL_DEPENDS_=no \
+-	  $(R) CMD INSTALL $(INSTALL_OPTS) --no-byte-compile -l "$(top_builddir)/library" $< > $@.out 2>&1 || (cat $@.out && exit 1); \
++	  $(R) CMD INSTALL $(INSTALL_OPTS) --no-byte-compile -l "$(top_builddir)/library" "$(top_builddir)/rec-src/$*" > $@.out 2>&1 || (cat $@.out && exit 1); \
+ 	else \
+ 	  MAKE="$(MAKE)" R_LIBS_USER=NULL R_LIBS_SITE=NULL \
+ 	  _R_CHECK_INSTALL_DEPENDS_=no \
+-	  $(R) CMD INSTALL $(INSTALL_OPTS) --byte-compile -l "$(top_builddir)/library" $< > $@.out 2>&1 || (cat $@.out && exit 1); \
++	  $(R) CMD INSTALL $(INSTALL_OPTS) --byte-compile -l "$(top_builddir)/library" "$(top_builddir)/rec-src/$*" > $@.out 2>&1 || (cat $@.out && exit 1); \
+ 	fi
+ 	@cat $@.out; rm $@.out
+ 	@touch $@
