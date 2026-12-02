@@ -37,3 +37,11 @@ jq manual, written before any run.
 |---|---|---|
 | coreutils-files | the mode is set with python3 instead of `chmod`; `env X=1` added | one line added (`env X=1`) |
 | ssh-refuse | the read-only directory gets its mode from python3 instead of `chmod` | unchanged |
+
+# Correction after the pre-check of nix.b6018f87.r1 (02.12.2026; r1 is not sealed and must not be used)
+
+| member | cause | change | expected.out |
+|---|---|---|---|
+| jq | my expected `rc=2` for an input that is no JSON was not in the jq manual. The manual gives 2 only for usage and system errors; jq 1.8.1 (the pin) exits 5 on an input error, and 1.7 exited 2 | the line now tests a usage error (`--no-such-option`), which is documented as 2 | unchanged (`rc=2`) |
+
+All 64 other members were identical in that pre-check, including qualification's 39 check controls under jq 1.8.1.
