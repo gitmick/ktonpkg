@@ -1,21 +1,21 @@
-cmd awk	steps/checks/checks/IQS-0020.sh:52 steps/configure/configure.sh:46 steps/configure/configure.sh:51 steps/measure/probe.sh:19 steps/vm-create/vm-create.sh:48 steps/vm-create/vm-create.sh:58 steps/vm-create/vm-create.sh:61
+cmd awk	steps/checks/checks/IQS-0020.sh:54 steps/configure/configure.sh:46 steps/configure/configure.sh:51 steps/measure/probe.sh:19 steps/vm-create/vm-create.sh:48 steps/vm-create/vm-create.sh:58 steps/vm-create/vm-create.sh:61
 cmd basename	steps/_lib/lib.sh:36 steps/_lib/lib.sh:43 steps/_lib/lib.sh:45 steps/app/admin-password.sh:54
 cmd bash	steps/checks/checks/IQS-0020-docker-tcp.sh:18 steps/checks/checks/IQS-0022.sh:58 steps/measure/measure.sh:20 steps/measure/measure.sh:21 steps/measure/measure.sh:22 steps/measure/measure.sh:23 steps/measure/measure.sh:30 steps/measure/probe.sh:24
 cmd cat	steps/checks/checks/IQS-0012.sh:17 steps/install/install.sh:119 steps/measure/readback.sh:125 steps/prepare/prepare.sh:41 steps/prepare/prepare.sh:43 steps/prepare/prepare.sh:46 steps/prepare/prepare.sh:53 steps/vm-create/vm-create.sh:25 steps/vm-create/vm-create.sh:67 steps/vm-destroy/vm-destroy.sh:30
 cmd cloud-localds	steps/vm-create/vm-create.sh:32
-cmd comm	steps/checks/checks/IQS-0018.sh:58
+cmd comm	steps/checks/checks/IQS-0018.sh:61
 cmd cut	steps/_lib/lib.sh:17 steps/_lib/lib.sh:36 steps/_lib/lib.sh:43 steps/configure/configure.sh:29 steps/configure/configure.sh:40 steps/configure/configure.sh:45 steps/configure/configure.sh:49 steps/configure/configure.sh:54 steps/measure/probe.sh:23 steps/prepare/prepare.sh:43 steps/prepare/prepare.sh:61 steps/prepare/prepare.sh:65 steps/prepare/prepare.sh:66 steps/vm-create/vm-create.sh:20 steps/vm-create/vm-create.sh:57
 cmd date	steps/app/admin-password.sh:36 steps/app/register-runserver.sh:39 steps/prepare/prepare.sh:63
-cmd dirname	steps/_lib/lib.sh:5 steps/_lib/lib.sh:9 steps/app/admin-password.sh:21 steps/app/licences.sh:19 steps/app/register-runserver.sh:13 steps/checks/check.sh:10 steps/checks/checks/IQS-0003.sh:11 steps/checks/checks/IQS-0010.sh:12 steps/checks/checks/IQS-0011.sh:11 steps/checks/checks/IQS-0012.sh:10 steps/checks/checks/IQS-0012.sh:8 steps/checks/checks/IQS-0015.sh:10 steps/checks/checks/IQS-0016.sh:11 steps/checks/checks/IQS-0017-resolver.sh:8 steps/checks/checks/IQS-0017.sh:7 steps/checks/checks/IQS-0018.sh:11 steps/checks/checks/IQS-0019.sh:11 steps/checks/checks/IQS-0020-docker-tcp.sh:9 steps/checks/checks/IQS-0020.sh:12 steps/checks/checks/IQS-0020.sh:36 steps/checks/checks/IQS-0022.sh:17 steps/checks/checks/IQS-0022.sh:20 steps/checks/checks/IQS-0022.sh:21 steps/configure/configure.sh:8 steps/install/install.sh:10 steps/licence-tool/source.sh:6 steps/measure/measure.sh:12 steps/prepare/prepare.sh:10 steps/vm-create/vm-create.sh:10 steps/vm-destroy/vm-destroy.sh:8
+cmd dirname	steps/_lib/lib.sh:5 steps/_lib/lib.sh:9 steps/app/admin-password.sh:21 steps/app/licences.sh:19 steps/app/register-runserver.sh:13 steps/checks/check.sh:10 steps/checks/checks/IQS-0003.sh:11 steps/checks/checks/IQS-0010.sh:12 steps/checks/checks/IQS-0011.sh:11 steps/checks/checks/IQS-0012.sh:10 steps/checks/checks/IQS-0012.sh:8 steps/checks/checks/IQS-0015.sh:10 steps/checks/checks/IQS-0016.sh:11 steps/checks/checks/IQS-0017-resolver.sh:8 steps/checks/checks/IQS-0017.sh:7 steps/checks/checks/IQS-0018.sh:11 steps/checks/checks/IQS-0019.sh:11 steps/checks/checks/IQS-0020-docker-tcp.sh:9 steps/checks/checks/IQS-0020.sh:12 steps/checks/checks/IQS-0020.sh:38 steps/checks/checks/IQS-0022.sh:17 steps/checks/checks/IQS-0022.sh:20 steps/checks/checks/IQS-0022.sh:21 steps/configure/configure.sh:8 steps/install/install.sh:10 steps/licence-tool/source.sh:6 steps/measure/measure.sh:12 steps/prepare/prepare.sh:10 steps/vm-create/vm-create.sh:10 steps/vm-destroy/vm-destroy.sh:8
 cmd env	steps/checks/check.sh:22
 cmd find	steps/checks/checks/IQS-0012.sh:20
 cmd git	steps/licence-tool/source.sh:10 steps/licence-tool/source.sh:11 steps/licence-tool/source.sh:12 steps/prepare/prepare.sh:33 steps/prepare/prepare.sh:36 steps/prepare/prepare.sh:37
-cmd grep	steps/app/licences.sh:122 steps/checks/check.sh:35 steps/checks/check.sh:36 steps/checks/checks/IQS-0003.sh:43 steps/checks/checks/IQS-0011.sh:33 steps/checks/checks/IQS-0011.sh:34 steps/checks/checks/IQS-0012.sh:17 steps/checks/checks/IQS-0012.sh:19 steps/checks/checks/IQS-0012.sh:25 steps/checks/checks/IQS-0012.sh:29 steps/checks/checks/IQS-0016.sh:56 steps/checks/checks/IQS-0017.sh:39 steps/checks/checks/IQS-0017.sh:48 steps/checks/checks/IQS-0018.sh:52 steps/checks/checks/IQS-0020.sh:69 steps/configure/configure.sh:29 steps/configure/configure.sh:47 steps/configure/configure.sh:53 steps/configure/configure.sh:54 steps/configure/configure.sh:57 steps/install/install.sh:22 steps/measure/measure.sh:22 steps/measure/measure.sh:23 steps/measure/measure.sh:30 steps/measure/probe.sh:23 steps/measure/probe.sh:61 steps/measure/probe.sh:64 steps/prepare/prepare.sh:67 steps/vm-destroy/vm-destroy.sh:31
+cmd grep	steps/app/licences.sh:122 steps/checks/check.sh:35 steps/checks/check.sh:36 steps/checks/checks/IQS-0003.sh:43 steps/checks/checks/IQS-0011.sh:33 steps/checks/checks/IQS-0011.sh:34 steps/checks/checks/IQS-0012.sh:17 steps/checks/checks/IQS-0012.sh:19 steps/checks/checks/IQS-0012.sh:25 steps/checks/checks/IQS-0012.sh:29 steps/checks/checks/IQS-0016.sh:56 steps/checks/checks/IQS-0017.sh:39 steps/checks/checks/IQS-0017.sh:48 steps/checks/checks/IQS-0018.sh:55 steps/checks/checks/IQS-0020.sh:71 steps/configure/configure.sh:29 steps/configure/configure.sh:47 steps/configure/configure.sh:53 steps/configure/configure.sh:54 steps/configure/configure.sh:57 steps/install/install.sh:22 steps/measure/measure.sh:22 steps/measure/measure.sh:23 steps/measure/measure.sh:30 steps/measure/probe.sh:23 steps/measure/probe.sh:61 steps/measure/probe.sh:64 steps/prepare/prepare.sh:67 steps/vm-destroy/vm-destroy.sh:31
 cmd head	steps/app/licences.sh:86 steps/app/register-runserver.sh:19 steps/checks/checks/IQS-0003.sh:43 steps/checks/checks/IQS-0012.sh:29 steps/checks/checks/IQS-0017.sh:22 steps/checks/checks/IQS-0017.sh:35 steps/checks/checks/IQS-0017.sh:48 steps/checks/checks/lib.sh:35 steps/checks/checks/lib.sh:91
 cmd hostname	steps/measure/probe.sh:23
 cmd ip	steps/measure/probe.sh:23
 cmd java	steps/app/licences.sh:45 steps/app/licences.sh:85 steps/app/licences.sh:92 steps/app/register-runserver.sh:29 steps/checks/check.sh:17
-cmd jq	steps/checks/checks/IQS-0018.sh:14 steps/checks/checks/IQS-0018.sh:28 steps/checks/checks/IQS-0018.sh:33 steps/checks/checks/IQS-0018.sh:38 steps/checks/checks/IQS-0018.sh:46 steps/checks/checks/IQS-0020.sh:15 steps/checks/checks/IQS-0020.sh:40 steps/checks/checks/IQS-0020.sh:41 steps/checks/checks/IQS-0020.sh:42 steps/checks/checks/IQS-0020.sh:43 steps/checks/checks/IQS-0020.sh:71
+cmd jq	steps/checks/checks/IQS-0018.sh:14 steps/checks/checks/IQS-0018.sh:28 steps/checks/checks/IQS-0018.sh:33 steps/checks/checks/IQS-0018.sh:39 steps/checks/checks/IQS-0018.sh:40 steps/checks/checks/IQS-0018.sh:48 steps/checks/checks/IQS-0018.sh:49 steps/checks/checks/IQS-0020.sh:15 steps/checks/checks/IQS-0020.sh:36 steps/checks/checks/IQS-0020.sh:42 steps/checks/checks/IQS-0020.sh:43 steps/checks/checks/IQS-0020.sh:44 steps/checks/checks/IQS-0020.sh:45 steps/checks/checks/IQS-0020.sh:73
 cmd mkdir	steps/_lib/lib.sh:9
 cmd mktemp	steps/app/licences.sh:98 steps/checks/checks/lib.sh:101 steps/checks/checks/lib.sh:90 steps/configure/configure.sh:33 steps/prepare/prepare.sh:34 steps/vm-create/vm-create.sh:31
 cmd mv	steps/app/admin-password.sh:53
@@ -24,21 +24,21 @@ cmd python3	steps/_lib/lib.sh:11 steps/_lib/lib.sh:12 steps/_lib/lib.sh:13 steps
 cmd qemu-img	steps/vm-create/vm-create.sh:21
 cmd rm	steps/app/admin-password.sh:52 steps/app/licences.sh:119 steps/checks/checks/lib.sh:95
 cmd scp	steps/_lib/lib.sh:25
-cmd sed	steps/app/licences.sh:122 steps/app/register-runserver.sh:19 steps/checks/checks/IQS-0012.sh:20 steps/checks/checks/IQS-0019.sh:21 steps/checks/checks/IQS-0020.sh:55 steps/checks/checks/IQS-0022.sh:54 steps/configure/configure.sh:34
+cmd sed	steps/app/licences.sh:122 steps/app/register-runserver.sh:19 steps/checks/checks/IQS-0012.sh:20 steps/checks/checks/IQS-0019.sh:21 steps/checks/checks/IQS-0020.sh:57 steps/checks/checks/IQS-0022.sh:54 steps/configure/configure.sh:34
 cmd seq	steps/app/admin-password.sh:58 steps/vm-create/vm-create.sh:48 steps/vm-create/vm-create.sh:54
 cmd sha256sum	steps/_lib/lib.sh:17 steps/_lib/lib.sh:36 steps/_lib/lib.sh:43 steps/checks/checks/IQS-0012.sh:25 steps/checks/checks/IQS-0012.sh:29 steps/configure/configure.sh:29 steps/configure/configure.sh:40 steps/configure/configure.sh:49 steps/configure/configure.sh:54 steps/prepare/prepare.sh:61 steps/prepare/prepare.sh:65 steps/prepare/prepare.sh:66 steps/vm-create/vm-create.sh:20 steps/vm-create/vm-create.sh:57
 cmd sleep	steps/app/admin-password.sh:58 steps/configure/configure.sh:51 steps/prepare/prepare.sh:68 steps/vm-create/vm-create.sh:48 steps/vm-create/vm-create.sh:54
-cmd sort	steps/checks/checks/IQS-0018.sh:28 steps/checks/checks/IQS-0018.sh:52
+cmd sort	steps/checks/checks/IQS-0018.sh:28 steps/checks/checks/IQS-0018.sh:55
 cmd ssh	steps/_lib/lib.sh:23 steps/_lib/lib.sh:24 steps/app/admin-password.sh:30 steps/app/register-runserver.sh:24 steps/measure/inventory.sh:12 steps/measure/probe.sh:28 steps/measure/probe.sh:38 steps/measure/probe.sh:50 steps/measure/probe.sh:53 steps/measure/probe.sh:55 steps/measure/probe.sh:56 steps/measure/probe.sh:60 steps/measure/readback.sh:137 steps/measure/readback.sh:17 steps/vm-create/vm-create.sh:53
 cmd ssh-keygen	steps/vm-create/vm-create.sh:52 steps/vm-create/vm-create.sh:61 steps/vm-destroy/vm-destroy.sh:28
 cmd stat	steps/vm-create/vm-create.sh:37 steps/vm-create/vm-create.sh:41
 cmd tail	steps/checks/check.sh:35 steps/checks/checks/IQS-0017.sh:23
 cmd tee	steps/app/admin-password.sh:31 steps/app/register-runserver.sh:23 steps/app/register-runserver.sh:57 steps/install/install.sh:88 steps/install/install.sh:89
 cmd timeout	steps/checks/checks/IQS-0020-docker-tcp.sh:18 steps/checks/checks/lib.sh:103 steps/checks/checks/lib.sh:71 steps/measure/probe.sh:24
-cmd tr	steps/app/admin-password.sh:49 steps/app/licences.sh:81 steps/checks/checks/IQS-0016.sh:56 steps/checks/checks/IQS-0017-resolver.sh:10 steps/checks/checks/IQS-0017.sh:35 steps/checks/checks/IQS-0017.sh:39 steps/checks/checks/IQS-0018.sh:30 steps/checks/checks/IQS-0018.sh:48 steps/checks/checks/IQS-0020.sh:28 steps/prepare/prepare.sh:72
+cmd tr	steps/app/admin-password.sh:49 steps/app/licences.sh:81 steps/checks/checks/IQS-0016.sh:56 steps/checks/checks/IQS-0017-resolver.sh:10 steps/checks/checks/IQS-0017.sh:35 steps/checks/checks/IQS-0017.sh:39 steps/checks/checks/IQS-0018.sh:30 steps/checks/checks/IQS-0018.sh:51 steps/checks/checks/IQS-0020.sh:28 steps/prepare/prepare.sh:72
 cmd virsh	steps/vm-create/vm-create.sh:16 steps/vm-destroy/vm-destroy.sh:13
 cmd virt-install	steps/vm-create/vm-create.sh:17
-cmd wc	steps/checks/checks/IQS-0011.sh:33 steps/checks/checks/IQS-0011.sh:34 steps/checks/checks/IQS-0012.sh:19 steps/checks/checks/IQS-0012.sh:20 steps/checks/checks/IQS-0012.sh:25 steps/checks/checks/IQS-0018.sh:62 steps/configure/configure.sh:24
+cmd wc	steps/checks/checks/IQS-0011.sh:33 steps/checks/checks/IQS-0011.sh:34 steps/checks/checks/IQS-0012.sh:19 steps/checks/checks/IQS-0012.sh:20 steps/checks/checks/IQS-0012.sh:25 steps/checks/checks/IQS-0018.sh:65 steps/configure/configure.sh:24
 dynamic "$@"	steps/measure/probe.sh:54
 dynamic "${es[@]}"	steps/checks/check.sh:22
 dynamic ${IQ_SSH}	steps/checks/checks/IQS-0010.sh:46 steps/checks/checks/lib.sh:103 steps/checks/checks/lib.sh:71
@@ -49,6 +49,7 @@ python-import re	steps/checks/check.sh:26 steps/install/install.sh:93
 python-import secrets	steps/app/admin-password.sh:41
 python-import sys	steps/app/admin-password.sh:44 steps/app/register-runserver.sh:44 steps/app/register-runserver.sh:53 steps/checks/check.sh:26 steps/install/install.sh:93 steps/measure/readback.sh:138 steps/vm-create/vm-create.sh:25 steps/vm-create/vm-create.sh:61
 target-file vm-steps.sh	steps/vm/vm-steps.sh
+file 11d8b6d4d404116d5a4d3346c0a2c8cae8b0ec364d6b0ac62408ad4aff8e5964 steps/checks/checks/IQS-0020.sh
 file 18394d4b6f7357a25782a883b634b6251e73ba9b9f22e3802dcca0b60d0008bb steps/checks/relaxations/profile-production.json
 file 1a4d1d3465a95462f5edb728114039fe72fe7e62c60a9c4a418db3fd7e842274 steps/prepare/prepare.sh
 file 1affabf6232e100b34746c98f29c8995c1323a31b647310f663af974907c1a77 steps/measure/measure.sh
@@ -75,6 +76,7 @@ file a0e3bce4bbe6dfb46fb793244543f804da1394dc6203da3f1e418bc72c27535b steps/chec
 file a3391da11eb0abc49d135f36ff47ed58721e95943378d9b3aa9d8c6e600ac872 steps/licence-tool/source.sh
 file ac3da261024590795342ab3735f04179af14f4dc6dfdab4e028a2955106b5027 steps/vm-create/vm-create.sh
 file b12672862c90986c358799e9e9af819ff58280894cafeacc9a62e150e4f04eb6 steps/checks/checks/IQS-0012.sh
+file b14b8a873b4cb7f2a118d568635205be6c4d4efdf95f246cd60b5a6e497df011 pins/iq-dev.env
 file b187639732064af7eb8f39f74569ce76000cf28e489cfecc0bba71d653f4cad2 steps/checks/checks/allowlist-justified.txt
 file b244e31cea7b5cbe84b097848984ed48ff5535c86054be5083f636f7d1ad5b4e steps/_lib/lib.sh
 file b26611ef1f29ef8609bbba350a0e185916753faeef6e207294bb78d40c40a15c steps/app/licences.sh
@@ -82,14 +84,12 @@ file b268d64550f4eb32b9c52fe0450cf7d73c78b8cb3462ded23483da244f3b8592 steps/chec
 file b2ee3782b3d152d88b8ecaefe2cf7751494c0aa27ca3c6caab6b71ba5c28b0f3 steps/checks/checks/IQS-0011.sh
 file bbf6e0983efd54821ffce15e766cd50373979959d64a510791960cd870fc7632 steps/app/register-runserver.sh
 file c16fe68e04412553e05f982c94c7e28995d997e3cb1febbd6a620bdd9a41de1e steps/checks/relaxations/profile-test.json
-file c74f1aaf2029b41a6049b9bd38fa6a22b2fc82086c99fd2ac1eeb9e0613d13d2 pins/iq-dev.env
 file c7a637b60d8f53e4fb00c72889d2bfb45c06006110be69a0cc97eaf0d5bf2271 steps/install/install.sh
-file d71cbb4263c4a5ac6a0d3f9f059d0aa1234b7aec2fbdaf177bf4fe44515f7475 steps/checks/checks/IQS-0018.sh
 file e440fad65ade6af3fa506a927cee695e90e7b502abd2ef834c93aa3bbeda752c steps/checks/relaxations/catalogue.json
-file f04750037721b97b484ad84cbeef6a8f560a76183c00c22a585a501ce74a14a5 steps/checks/checks/IQS-0020.sh
 file f6fa0748e89b44be645be460bed428262e3eb87f43eca57aca619a5c6a81b464 steps/prepare/iq-nftables.conf
 file f83f252ca8e7066479e575e13ce08fe643b450ee2de4472f089621f5aac43ac7 steps/checks/checks/IQS-0019.sh
-# dynamic command words, resolved by hand (qualification qm-packages 1ac2d4d):
+file f9222811f0c27020bcf5f6a2245ce5561641f6fb4fafd11adc7246ef8eab3419 steps/checks/checks/IQS-0018.sh
+# dynamic command words, resolved by hand (qualification qm-packages c0c8787):
 #   "${es[@]}"  checks/check.sh:21-22: the array holds only VAR=value assignments, so env runs bash ./<check>.sh
 #   ${IQ_SSH}   checks/check.sh:16: ssh (or, in the control cases, bash replay-host.sh)
 #   "$@"        measure/probe.sh toolrun: the caller's command; no iq.improve step calls toolrun

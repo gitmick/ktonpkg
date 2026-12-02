@@ -78,7 +78,8 @@ let
   '');
   mkImage = root: pkgs.dockerTools.buildLayeredImage {
     name = "scinteco/iq-runner-tools";
-    tag = "nix.b6018f87.r1";
+    # the tag names the image build, not a package revision (one image serves several revisions): a label, not identity
+    tag = "nix.b6018f87";
     contents = [ root ];
     extraCommands = "mkdir -m 1777 tmp; mkdir -p home/runner var/empty root; chmod 0755 var/empty";
     fakeRootCommands = "chown ${toString runnerUid}:${toString runnerGid} home/runner";
