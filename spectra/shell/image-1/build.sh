@@ -25,7 +25,9 @@ run --network none "$NIX" sh -c "cd /recipe && \
   > "$WORK/phase2.log" 2>&1 || { echo "phase 2 failed, see $WORK/phase2.log" >&2; exit 1; }
 [ -s "$WORK/out/shell-1.tar.gz" ] || { echo "no image, see $WORK/phase2.log" >&2; exit 1; }
 # phase 3: evidence; a failing --check is recorded, not fatal (the result is in evidence/<pkg>.result)
-for p in bashInteractive coreutils gawk gnugrep gnused diffutils findutils git; do
+run --network none "$NIX" sh -c "cd /recipe && nix-build $opts --option substituters '' -A evidenceCoreutils --no-out-link \
+  > /out/evidence/coreutils-source.log 2>&1; echo \$? > /out/evidence/coreutils-source.result" || true
+for p in bashInteractive gawk gnugrep gnused diffutils findutils git; do
   run --network none "$NIX" sh -c "cd /recipe && nix-build $opts --option substituters '' -A evidence.$p --check --no-out-link \
     > /out/evidence/$p.log 2>&1; echo \$? > /out/evidence/$p.result" || true
 done

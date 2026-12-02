@@ -9,6 +9,6 @@ git -C repo add hello.txt; git -C repo commit -q -m 'shell@1 member commit'
   git -C repo rev-parse 'HEAD^{tree}'
   git -C repo rev-parse HEAD
   git -C repo archive --format=tar HEAD | git get-tar-commit-id
-  git -C repo bundle create ../b.bundle main 2> /dev/null; git clone -q b.bundle clone 2> /dev/null; git -C clone rev-parse HEAD
+  git -C repo bundle create ../b.bundle HEAD main 2> /dev/null; git clone -q b.bundle clone 2> /dev/null; git -C clone rev-parse HEAD
   git -C clone cat-file -p HEAD:hello.txt
   git -C clone rev-parse -q --verify '0000000000000000000000000000000000000001^{commit}'; echo "rc=$?"; } > "$1"

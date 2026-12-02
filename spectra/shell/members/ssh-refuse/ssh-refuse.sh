@@ -4,7 +4,7 @@
 ssh-keygen -q -t ed25519 -N '' -f otherkey
 printf 'scp payload\n' > payload; d2=$(mktemp -d -p "$d"); chmod 555 "$d2"
 { ssh "${o[@]}" -o StrictHostKeyChecking=accept-new -i otherkey -p 2222 runner@127.0.0.1 echo wrong-key 2> /dev/null; echo "rc=$?"
-  ssh "${o[@]}" -o UserKnownHostsFile="$d/kh-empty" -o StrictHostKeyChecking=yes -i userkey -p 2222 runner@127.0.0.1 echo unknown-host 2> /dev/null; echo "rc=$?"
+  ssh -o UserKnownHostsFile="$d/kh-empty" "${o[@]}" -o StrictHostKeyChecking=yes -i userkey -p 2222 runner@127.0.0.1 echo unknown-host 2> /dev/null; echo "rc=$?"
   scp -q "${o[@]}" -o StrictHostKeyChecking=accept-new -i userkey -P 2222 payload "runner@127.0.0.1:$d2/x" 2> /dev/null; echo "rc=$?"
   stopd; rm hostkey hostkey.pub; ssh-keygen -q -t ed25519 -N '' -f hostkey; startd
   ssh "${o[@]}" -o StrictHostKeyChecking=accept-new -i userkey -p 2222 runner@127.0.0.1 echo changed-host 2> /dev/null; echo "rc=$?"; } > "$1"

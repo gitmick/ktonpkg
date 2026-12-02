@@ -37,7 +37,11 @@ let
     { c = "virsh"; p = pkgs.libvirt; }
     { c = "virt-install"; p = pkgs.virt-manager; }
     { c = "qemu-img"; p = pkgs.qemu-utils; }
-    { c = "cloud-localds"; p = pkgs.cloud-utils; }
+    # nixpkgs' cloud-localds wrapper puts cdrkit, qemu-utils, util-linux ... on its PATH but not coreutils, which
+    # it calls (cp, mktemp, cat, mv, rm, truncate); with PATH=/bin holding only the derived commands it fails
+    # ("cp: command not found", found by the cloud-localds member). This wrapper adds coreutils for it alone.
+    { c = "cloud-localds"; p = pkgs.writeShellScriptBin "cloud-localds"
+        "PATH=${pkgs.coreutils}/bin:$PATH exec ${pkgs.cloud-utils}/bin/cloud-localds \"$@\""; }
   ];
   # test tooling, not on PATH: the members start an sshd of the same openssh build (ssh/scp controls)
   testBin = { sshd = "${pkgs.openssh}/bin/sshd"; };
@@ -90,7 +94,11 @@ in rec {
   cacert = pkgs.cacert;
   # build evidence: these are rebuilt from source with nix-build --check in phase 3 (build.sh), which
   # runs their test suites where nixpkgs enables them and compares the result with the substituted output
-  evidence = { inherit (pkgs) bashInteractive coreutils gawk gnugrep gnused diffutils findutils git; };
+  evidence = { inherit (pkgs) bashInteractive gawk gnugrep gnused diffutils findutils git; };
+  # coreutils' configure refuses to run as root, and Nix runs as root in the build container (no build
+  # users): its evidence is a separate source build with FORCE_UNSAFE_CONFIGURE=1 (its test suite runs, as
+  # root, so the tests that need an unprivileged user skip); it is not compared with the substituted output
+  evidenceCoreutils = pkgs.coreutils.overrideAttrs { FORCE_UNSAFE_CONFIGURE = 1; };
   # what phase 1 fetches with network: the image's closure (substituted), the evidence packages' sources
-  prefetch = [ (mkImage root) ] ++ map (p: p.inputDerivation) (builtins.attrValues evidence);
+  prefetch = [ (mkImage root) evidenceCoreutils.inputDerivation ] ++ map (p: p.inputDerivation) (builtins.attrValues evidence);
 }
