@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/gitmick/ktonpkg"
 )
 
 // PackagePin names another package's sealed revision: its name, the revision's label (at), and the
@@ -18,16 +20,32 @@ type PackagePin struct {
 
 var revisionLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
+// validPackageName: a name from before the naming rule (a scope label such as qm-core) or one under
+// it (<publisher>/<tool>, ktonpkg naming.go). Extended deliberately for the rule (kton-review 02.12.2026).
+func validPackageName(s string) bool {
+	return scopeLabel.MatchString(s) || ktonpkg.PackageNameProblems(s) == nil
+}
+
+// validRevisionLabel: a label from before the rule ([A-Za-z0-9._-]) or a version under it, which may
+// hold one '+' between upstream and build (7.5.0+nix.b6018f87.r3).
+func validRevisionLabel(s string) bool {
+	if revisionLabel.MatchString(s) {
+		return true
+	}
+	_, err := ktonpkg.ParseVersion(s)
+	return err == nil
+}
+
 func (pin *PackagePin) problems(self string) []string {
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	switch {
-	case !scopeLabel.MatchString(pin.Package):
+	case !validPackageName(pin.Package):
 		add("from.package %q is not a package name", pin.Package)
 	case pin.Package == self:
 		add("from names this package; a control of its own is named without from")
 	}
-	if !revisionLabel.MatchString(pin.At) {
+	if !validRevisionLabel(pin.At) {
 		add("from.at %q is not a revision label", pin.At)
 	}
 	if !hashPattern.MatchString(pin.Head) {
