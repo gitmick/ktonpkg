@@ -54,3 +54,10 @@ IQS-0020/negative-clients-not-json (41 check cases). The derived command set is 
 (sha256:2bbea462…); r3 is a new spectrum on it. r2 stays sealed and valid for the check code at 1ac2d4d.
 The image's tag reads nix.b6018f87.r1 because it was set when the image was built. A tag is a local label, not
 identity: the package pins the image id. The next image build gets a tag that names no package revision.
+
+# nix.b6018f87.r4 (02.12.2026): qualification's stable check code at qm-packages 507b3b4 (H4 accepted by qm-oversight)
+
+43 check cases (r3 for c0c8787 stays unsealed and is not used). The derived command set is unchanged, so the image is
+the same. Five cases carry present.txt (whole transcript lines). The member writes the VERDICT line and then, raw, the
+transcript lines equal to a present.txt line (grep -Fx, sort -u); the reference is qualification's expected line
+and the sorted present lines.
