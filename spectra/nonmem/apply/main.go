@@ -1,10 +1,11 @@
 // apply re-executes the NONMEM normaliser on outputs and records each application, so plankton's
 // Reproduces (and so scope spectrum-check) can reach L1 for two runs:
 //
-//	go run ./spectra/nonmem/apply [--ext] <registry> <key> <file>...
+//	go run ./spectra/nonmem/apply [--ext | --iq <script>] <registry> <key> <file>...
 //
-// --ext applies spectra/nonmem/ext (normalize-ext.sh, the nonmem@7.5.0 spectrum) instead of
-// spectra/nonmem (normalize-nonmem.sh).
+// --ext applies spectra/nonmem/ext (normalize-ext.sh, nonmem@7.5.0 v1/v2) instead of
+// spectra/nonmem (normalize-nonmem.sh). --iq applies a spectra/nonmem/iq script (nonmem@7.5.0 v3 on:
+// ICON's IQ rule with the references inside), the package's steps/normalize/normalize-ext-iq.sh.
 //
 // For each file it runs normalize-nonmem.sh in its pinned busybox image (nonmem.Image, no network),
 // signs nonmem.Application(hash of the file, hash of what the script wrote) with key (a hex ed25519
@@ -23,6 +24,7 @@ import (
 
 	"github.com/gitmick/ktonpkg/spectra/nonmem"
 	"github.com/gitmick/ktonpkg/spectra/nonmem/ext"
+	"github.com/gitmick/ktonpkg/spectra/nonmem/iq"
 	"kton.dev/plankton/core"
 	"kton.dev/plankton/foton"
 	pregistry "kton.dev/plankton/registry"
@@ -34,9 +36,15 @@ func main() {
 	if len(args) > 0 && args[0] == "--ext" {
 		script, scriptName, application = ext.Script, "normalize-ext.sh", ext.Application
 		args = args[1:]
+	} else if len(args) > 1 && args[0] == "--iq" {
+		b, err := os.ReadFile(args[1])
+		fail(err)
+		script, scriptName = b, "normalize-ext-iq.sh"
+		application = func(output, normalized string) (*core.Foton, error) { return iq.Application(b, output, normalized) }
+		args = args[2:]
 	}
 	if len(args) < 3 {
-		fail(fmt.Errorf("usage: apply [--ext] <registry> <key> <file>..."))
+		fail(fmt.Errorf("usage: apply [--ext | --iq <script>] <registry> <key> <file>..."))
 	}
 	regDir, keyPath, files := args[0], args[1], args[2:]
 	raw, err := os.ReadFile(keyPath)

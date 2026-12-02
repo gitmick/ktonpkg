@@ -26,5 +26,6 @@ records the build as a plankton foton.
   `/docker-entrypoint.sh` (without the 751 entrypoint's logging of the licence to /tmp/nminfo.txt) and a
   writable `/opt/nm/license`.
 
-`../ext/normalize-ext.sh` is the spectrum's normaliser for `.ext` files: the final rows of each
-estimation table, rounded to 3 significant digits (a provisional tolerance).
+The spectrum's normaliser for `.ext` files is `../iq/normalize-ext-iq.sh` from nonmem@7.5.0 v3 on: ICON's IQ
+rule (XML_COMPARE, util/xml_compare.xtl) on the final rows of each estimation table. Until v2 it was
+`../ext/normalize-ext.sh` (3 significant digits, provisional).
