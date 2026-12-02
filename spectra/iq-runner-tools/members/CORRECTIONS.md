@@ -42,6 +42,6 @@ jq manual, written before any run.
 
 | member | cause | change | expected.out |
 |---|---|---|---|
-| jq | my expected `rc=2` for an input that is no JSON was not in the jq manual. The manual gives 2 only for usage and system errors; jq 1.8.1 (the pin) exits 5 on an input error, and 1.7 exited 2 | the line now tests a usage error (`--no-such-option`), which is documented as 2 | unchanged (`rc=2`) |
+| jq | my expected `rc=2` for an input that is no JSON was not in the jq manual. The manual gives 2 only for usage and system errors; jq 1.8.1 (the pin) exits 5 on an input error | the line now tests a usage error (`--no-such-option`), which is documented as 2 | unchanged (`rc=2`) |
 
 All 64 other members were identical in that pre-check, including qualification's 39 check controls under jq 1.8.1.
