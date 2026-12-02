@@ -1,4 +1,5 @@
-# shell@1: the runner shell of the IQ/TQ steps, built by Nix: nix-build -A image (see build.sh).
+# com.scinteco/iq-runner-tools@nix.b6018f87.r1: the runner tools of the IQ/TQ steps, one bundle for one
+# purpose (MH 02.12.2026, formerly shell@1), built by Nix: nix-build -A image (see build.sh).
 #
 # What is on PATH is exactly the derived command set (../derive over the runner steps of iq.improve, see
 # DERIVATION.txt) and nothing else: /bin holds one link per command. The packages behind them come
@@ -15,12 +16,11 @@
 let
   pkgs = import ./nixpkgs.nix;
   # command -> the package that provides it (DERIVATION.txt; coreutils covers the rest of its list)
-  coreutilsCmds = [ "basename" "cat" "chmod" "comm" "cut" "date" "dirname" "head" "id" "mktemp" "mv" "rm"
+  coreutilsCmds = [ "basename" "cat" "chmod" "comm" "cut" "date" "dirname" "head" "mkdir" "mktemp" "mv" "rm"
                     "seq" "sha256sum" "sleep" "sort" "stat" "tail" "tee" "timeout" "tr" "wc" ];
   cmds = map (c: { inherit c; p = pkgs.coreutils; }) coreutilsCmds ++ [
     { c = "bash"; p = pkgs.bashInteractive; }
     { c = "awk"; p = pkgs.gawk; }
-    { c = "cmp"; p = pkgs.diffutils; }
     { c = "find"; p = pkgs.findutils; }
     { c = "grep"; p = pkgs.gnugrep; }
     { c = "sed"; p = pkgs.gnused; }
@@ -45,7 +45,7 @@ let
   ];
   # test tooling, not on PATH: the members start an sshd of the same openssh build (ssh/scp controls)
   testBin = { sshd = "${pkgs.openssh}/bin/sshd"; };
-  root = pkgs.runCommand "shell-1-root" { } (''
+  root = pkgs.runCommand "iq-runner-tools-root" { } (''
     mkdir -p $out/bin $out/opt/test/bin $out/etc/ssl/certs $out/share
     ln -s ${pkgs.bashInteractive}/bin/bash $out/bin/sh
   '' + pkgs.lib.concatMapStrings ({ c, p }: ''
@@ -75,8 +75,8 @@ let
     sed -i 's/^    //' $out/etc/passwd $out/etc/group
   '');
   mkImage = root: pkgs.dockerTools.buildLayeredImage {
-    name = "kton/shell";
-    tag = "1-nix";
+    name = "scinteco/iq-runner-tools";
+    tag = "nix.b6018f87.r1";
     contents = [ root ];
     extraCommands = "mkdir -m 1777 tmp; mkdir -p home/runner var/empty root; chmod 0755 var/empty";
     fakeRootCommands = "chown ${toString runnerUid}:${toString runnerGid} home/runner";
@@ -94,7 +94,7 @@ in rec {
   cacert = pkgs.cacert;
   # build evidence: these are rebuilt from source with nix-build --check in phase 3 (build.sh), which
   # runs their test suites where nixpkgs enables them and compares the result with the substituted output
-  evidence = { inherit (pkgs) bashInteractive gawk gnugrep gnused diffutils findutils git; };
+  evidence = { inherit (pkgs) bashInteractive gawk gnugrep gnused findutils git; };
   # coreutils' configure refuses to run as root, and Nix runs as root in the build container (no build
   # users): its evidence is a separate source build with FORCE_UNSAFE_CONFIGURE=1 (its test suite runs, as
   # root, so the tests that need an unprivileged user skip); it is not compared with the substituted output

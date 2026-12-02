@@ -1,11 +1,11 @@
-// derive lists the commands a set of step scripts runs where they run: the derivation of shell@1's
+// derive lists the commands a set of step scripts runs where they run: the derivation of com.scinteco/iq-runner-tools'
 // contents (qm-oversight P1/B1, 02.12.2026).
 //
-//	go run ./spectra/shell/derive <file>...
-//	go run ./spectra/shell/derive --ray <ray.json>
+//	go run ./spectra/iq-runner-tools/derive <file>...
+//	go run ./spectra/iq-runner-tools/derive --ray <ray.json>
 //
 // With --ray the files are the inputs of the ray's runner steps (steps without their own image; a
-// step with an image, e.g. a pinned JDK, runs there, not in shell@1), paths relative to the ray's
+// step with an image, e.g. a pinned JDK, runs there, not in the runner image), paths relative to the ray's
 // directory. Two declared exclusions follow from the step code itself: a file passed to vm_run_member
 // runs on the target (it is copied there and checked by hash), so it is listed as "target-file" and
 // not scanned; a command whose name is an input file of the ray (an executable member without

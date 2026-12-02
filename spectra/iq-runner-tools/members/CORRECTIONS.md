@@ -11,3 +11,18 @@ output. What changed, and why:
 | ssh-refuse | member bug: ssh takes the first `UserKnownHostsFile`, so the empty file came too late | option order | unchanged |
 | coreutils-files | trial harness wrote its stderr file into the member directory | harness only | unchanged |
 | hostname-ip | expected encoded a host-kernel detail: whether `ip route get` shows `table local` depends on the kernel's answer, not on shell@1 | the member keeps the first four fields (`local 127.0.0.1 dev lo`) | changed, line 3 |
+
+# Changes with the re-derivation at qm-packages 48242d8 (02.12.2026)
+
+qualification removed `sg` and the in-step `cockpit ui cat` (code points A and B), and `id` and `cmp` went with
+them. `mkdir` is new (lib.sh creates the known_hosts folder). The image's PATH follows the derivation, so the
+members may only use derived commands:
+
+| member | change | expected.out |
+|---|---|---|
+| coreutils-files | uid/gid/name read with python3 from the image's /etc/passwd instead of `id`; `cmp` lines dropped; `mkdir -p` and `mkdir` of an existing directory (status 1) added | changed: from the new commands' documented output |
+| hostname-ip | hostname compared with /etc/hostname by bash instead of `cmp` | unchanged |
+
+The package is now com.scinteco/iq-runner-tools@nix.b6018f87.r1 (MH 02.12.2026, naming rule). The fixed strings
+inside the java jar and the git member commit ("shell@1 …") stay: they are test content, and the expected
+commit id depends on them.
