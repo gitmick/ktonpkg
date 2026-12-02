@@ -45,12 +45,12 @@ func (q PackageRequire) problems(self string) []string {
 		out = append(out, fmt.Sprintf("requires %q: ", q.Package)+fmt.Sprintf(format, args...))
 	}
 	switch {
-	case !scopeLabel.MatchString(q.Package):
+	case !validPackageName(q.Package):
 		add("not a package name")
 	case q.Package == self:
 		add("a package does not require itself")
 	}
-	if q.At != "" && !revisionLabel.MatchString(q.At) {
+	if q.At != "" && !validRevisionLabel(q.At) {
 		add("at %q is not a revision label", q.At)
 	}
 	if q.Head != "" {

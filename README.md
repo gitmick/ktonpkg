@@ -25,3 +25,29 @@ Dieses Paket kennt improve nicht. Es rechnet, prüft, liest und schreibt — meh
 
 Herkunft: aus `improvego/ktonpkg` und `improvego/ktontest` herausgelöst (Historie von `ktonpkg`
 erhalten).
+
+## Names of packages, versions and spectra
+
+(MH 02.12.2026; the rule and its tests are in `naming.go`.) Identity stays hash and seal; the name says who
+stands behind a package and what it is.
+
+| what | form | example |
+|---|---|---|
+| package | `<publisher>/<tool>` | `com.scinteco/nonmem`, `dev.kton/index-guard` |
+| version (= the revision label) | `<upstream>+<recipe>.<pin>.r<n>` | `7.5.0+nix.b6018f87.r3` |
+| version of a bundle | `<recipe>.<pin>.r<n>` | `nix.b6018f87.r1` |
+| spectrum | `<publisher>/<subject>/<check>` | `com.scinteco/r-4.5.1/make-check-fatal` |
+
+- **Publisher:** a reverse domain name the publisher controls. kton's own packages are under `dev.kton`, never
+  under a customer's namespace.
+- **Spectra are named apart from the tool, by what they check.** That way another publisher can run its own
+  spectrum against our build, or ours against its build.
+- **New packages only.** The name is in the signed genesis record of every revision, so packages sealed before
+  the rule keep their names and labels, and they resolve as before. A new package refers to them by hash.
+  `scope tool` refuses a new package unless it has a namespaced name, a version label and a spectrum name.
+- **Order:** the `+` is not semver build metadata. Versions are ordered by upstream, then by the numeric
+  revision, so r10 comes after r2. Versions with different recipes or pins are not ordered at all. The latest
+  sealed revision is the last one sealed, never the largest label.
+- **Paths:** every part is lower case, from `[a-z0-9.-]` (the version also allows `+`), and is never `.` or
+  `..`. A name used as a folder therefore cannot escape it, and no two names differ only in case. A lookup
+  compares the full name.
