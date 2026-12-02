@@ -7,3 +7,4 @@ stat rc=1
 ./2.txt
 directory
 rc=1
+env X=1

@@ -16,7 +16,7 @@
 let
   pkgs = import ./nixpkgs.nix;
   # command -> the package that provides it (DERIVATION.txt; coreutils covers the rest of its list)
-  coreutilsCmds = [ "basename" "cat" "chmod" "comm" "cut" "date" "dirname" "head" "mkdir" "mktemp" "mv" "rm"
+  coreutilsCmds = [ "basename" "cat" "comm" "cut" "date" "dirname" "env" "head" "mkdir" "mktemp" "mv" "rm"
                     "seq" "sha256sum" "sleep" "sort" "stat" "tail" "tee" "timeout" "tr" "wc" ];
   cmds = map (c: { inherit c; p = pkgs.coreutils; }) coreutilsCmds ++ [
     { c = "bash"; p = pkgs.bashInteractive; }
@@ -25,6 +25,8 @@ let
     { c = "grep"; p = pkgs.gnugrep; }
     { c = "sed"; p = pkgs.gnused; }
     { c = "git"; p = pkgs.git; }
+    # the checks parse Keycloak JSON with jq on the runner (qualification de9b57f dropped the shim that ran it on the VM)
+    { c = "jq"; p = pkgs.jq.bin or pkgs.jq; }
     { c = "hostname"; p = pkgs.hostname-debian; }
     { c = "ip"; p = pkgs.iproute2; }
     # a headless JDK 17 (license-tool.jar is built --release 17); javac is in it but not on PATH
@@ -94,7 +96,7 @@ in rec {
   cacert = pkgs.cacert;
   # build evidence: these are rebuilt from source with nix-build --check in phase 3 (build.sh), which
   # runs their test suites where nixpkgs enables them and compares the result with the substituted output
-  evidence = { inherit (pkgs) bashInteractive gawk gnugrep gnused findutils git; };
+  evidence = { inherit (pkgs) bashInteractive gawk gnugrep gnused findutils git jq; };
   # coreutils' configure refuses to run as root, and Nix runs as root in the build container (no build
   # users): its evidence is a separate source build with FORCE_UNSAFE_CONFIGURE=1 (its test suite runs, as
   # root, so the tests that need an unprivileged user skip); it is not compared with the substituted output

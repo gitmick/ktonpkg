@@ -26,3 +26,14 @@ members may only use derived commands:
 The package is now com.scinteco/iq-runner-tools@nix.b6018f87.r1 (MH 02.12.2026, naming rule). The fixed strings
 inside the java jar and the git member commit ("shell@1 …") stay: they are test content, and the expected
 commit id depends on them.
+
+# Changes with the re-derivation at qm-packages 1ac2d4d (02.12.2026)
+
+qualification removed the jq shim (de9b57f): `jq` is now a runner command (IQS-0018/0020), and so is `env`
+(check.sh runs the check through env). `chmod` is no longer one. New member `jq`, with expected output from the
+jq manual, written before any run.
+
+| member | change | expected.out |
+|---|---|---|
+| coreutils-files | the mode is set with python3 instead of `chmod`; `env X=1` added | one line added (`env X=1`) |
+| ssh-refuse | the read-only directory gets its mode from python3 instead of `chmod` | unchanged |

@@ -27,7 +27,7 @@ run --network none "$NIX" sh -c "cd /recipe && \
 # phase 3: evidence; a failing --check is recorded, not fatal (the result is in evidence/<pkg>.result)
 run --network none "$NIX" sh -c "cd /recipe && nix-build $opts --option substituters '' -A evidenceCoreutils --no-out-link \
   > /out/evidence/coreutils-source.log 2>&1; echo \$? > /out/evidence/coreutils-source.result" || true
-for p in bashInteractive gawk gnugrep gnused findutils git; do
+for p in bashInteractive gawk gnugrep gnused findutils git jq; do
   run --network none "$NIX" sh -c "cd /recipe && nix-build $opts --option substituters '' -A evidence.$p --check --no-out-link \
     > /out/evidence/$p.log 2>&1; echo \$? > /out/evidence/$p.result" || true
 done
