@@ -1,0 +1,12 @@
+1002
+1002
+runner
+700 directory
+640 6 regular file
+g
+stat rc=1
+./1.txt
+./2.txt
+p q differ: byte 3, line 1
+rc=1
+rc=0

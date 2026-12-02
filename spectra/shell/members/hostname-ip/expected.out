@@ -1,0 +1,5 @@
+rc=0
+lo 127.0.0.1/8
+local 127.0.0.1 dev lo table local src 127.0.0.1 uid 1002 
+RTNETLINK answers: Network is unreachable
+rc=2

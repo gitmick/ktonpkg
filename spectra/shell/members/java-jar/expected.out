@@ -1,0 +1,4 @@
+shell@1 java -jar ok
+rc=0
+no main manifest attribute, in nomain.jar
+rc=1
