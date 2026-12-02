@@ -53,6 +53,8 @@ import (
 	"kton.dev/plankton/blobstore"
 	"kton.dev/plankton/core"
 	pregistry "kton.dev/plankton/registry"
+
+	"github.com/gitmick/ktonpkg"
 )
 
 // The places in a package. Since v0.8.0 (ADR-016) they are the names a repository uses under
@@ -189,7 +191,7 @@ func (p *Package) Revisions() ([]*Revision, error) {
 			out = append(out, &Revision{P: p, ID: s.ID, Label: strings.TrimPrefix(s.Name, p.Name+"@")})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	sort.SliceStable(out, func(i, j int) bool { return labelLess(out[i].Label, out[j].Label) })
 	return out, nil
 }
 
@@ -487,4 +489,18 @@ func readSeeds(dir string) ([]seedInfo, error) {
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// labelLess orders revision labels: versions under the naming rule by ktonpkg.CompareVersions where
+// they are ordered (r10 after r2), everything else as text. Display order only: the latest sealed
+// revision is the last sealed one (Sealed), never the largest label.
+func labelLess(a, b string) bool {
+	va, ea := ktonpkg.ParseVersion(a)
+	vb, eb := ktonpkg.ParseVersion(b)
+	if ea == nil && eb == nil {
+		if c, ok := ktonpkg.CompareVersions(va, vb); ok && c != 0 {
+			return c < 0
+		}
+	}
+	return a < b
 }

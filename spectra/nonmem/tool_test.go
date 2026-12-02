@@ -59,7 +59,7 @@ func TestToolSource(t *testing.T) {
 	runs := scope.ReferenceRuns{Registry: reg, Root: root, Pub: pubFile, ByMember: map[string]string{
 		"theo-run1": run("theo-run1", "run1.lst")}}
 	_, key, _ := ed25519.GenerateKey(nil)
-	_, rev, err := scope.BuildTool(filepath.Join(dir, "pkg"), "v1", src, runs, key, scope.Options{})
+	_, rev, err := scope.BuildTool(filepath.Join(dir, "pkg"), "7.5.1", src, runs, key, scope.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
