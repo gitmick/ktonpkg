@@ -238,7 +238,7 @@ func (r *Revision) Seal() (string, error) {
 // Claims listet die Claims einer Revision in Kettenreihenfolge.
 func (r *Revision) Claims() ([]ClaimInfo, error) { return r.P.chain(r.ID) }
 
-// Seals listet die Siegel des Pakets, in Kettenreihenfolge.
+// Seals listet die verifizierten Siegel des Pakets, in Kettenreihenfolge.
 func (p *Package) Seals() ([]ClaimInfo, error) {
 	cs, err := p.chain(p.ID)
 	if err != nil {
@@ -246,7 +246,9 @@ func (p *Package) Seals() ([]ClaimInfo, error) {
 	}
 	var out []ClaimInfo
 	for _, c := range cs {
-		if c.Predicate == SealPredicate {
+		// Only seals a key in keys/ verifies: an unverified one must not be returned as the revision's
+		// seal (kton-review F1 on #10/#11).
+		if c.Predicate == SealPredicate && c.Signer != "" {
 			out = append(out, c)
 		}
 	}

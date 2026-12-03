@@ -1,6 +1,9 @@
 package scope
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -118,5 +121,59 @@ func TestRenderStep_Refuses(t *testing.T) {
 	_, _, argv, err := renderStep(step("sh\n-c\nrun \"$0\" \"$1\"\n<command-file>\n<output>", []string{"a.out"}, cmd))
 	if err != nil || strings.Join(argv, "|") != `sh|-c|run "$0" "$1"|a.R|a.out` {
 		t.Errorf("render %q (%v)", argv, err)
+	}
+}
+
+func TestHoleSteps_TwoHolesOnOneStepAreRefused(t *testing.T) {
+	ray := &ktonpkg.Ray{Holes: []ktonpkg.Hole{{Name: "in", Step: "norm", Slot: "in"}, {Name: "in2", Step: "norm", Slot: "in2"}}}
+	if _, probs := holeSteps(ray); len(probs) != 1 || !strings.Contains(probs[0], "two holes") {
+		t.Errorf("problems %v", probs)
+	}
+	ray.Holes = ray.Holes[:1]
+	if m, probs := holeSteps(ray); len(probs) != 0 || m["norm"] != "in" {
+		t.Errorf("one hole: %v %v", m, probs)
+	}
+}
+
+// An unverified seal is not the revision's seal: SealedRevision does not return it (kton-review F1).
+func TestSealedRevision_IgnoresAnUnverifiedSeal(t *testing.T) {
+	r := newRunner(t)
+	dir := filepath.Join(t.TempDir(), "jam-r")
+	key := newKey(t)
+	p, v1, err := BuildTool(dir, "v1", toolSrc(t, nil, nil), referenceRuns(r), key, Options{Clock: fixedClock()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := p.SealedRevision("v1", false); err != nil {
+		t.Fatal(err)
+	}
+	keysDir := filepath.Join(p.Dir, KeyDir)
+	before := map[string]bool{}
+	ents, _ := os.ReadDir(keysDir)
+	for _, e := range ents {
+		before[e.Name()] = true
+	}
+	// A foreign key adds a claim and seals that new head; then its key leaves keys/.
+	_, foreign, _ := ed25519.GenerateKey(rand.Reader)
+	p.WithSigner(foreign, Options{Clock: fixedClock()})
+	v1.P = p
+	if _, err := v1.Claim(v1.ID, Image, map[string]any{"value": "oci://example/forged@sha256:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v1.Seal(); err != nil {
+		t.Fatal(err)
+	}
+	ents, _ = os.ReadDir(keysDir)
+	for _, e := range ents {
+		if !before[e.Name()] {
+			os.Remove(filepath.Join(keysDir, e.Name()))
+		}
+	}
+	// The verified seal is still the last one, and the head has moved past it: refused, not served.
+	if _, _, _, err := p.SealedRevision("v1", false); err == nil || !strings.Contains(err.Error(), "after its last seal") {
+		t.Fatalf("an unverified seal at the head was accepted: %v", err)
+	}
+	if seals, _ := p.Seals(); len(seals) != 1 {
+		t.Fatalf("%d seals, want only the verified one", len(seals))
 	}
 }

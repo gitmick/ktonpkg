@@ -37,12 +37,26 @@ func TestClaimInfo_SignerIsTheKeyThatVerifies(t *testing.T) {
 		t.Fatalf("a relabelled seal is still signed by %s only, got %q (%v)", real, seal.Signer, err)
 	}
 
-	// Without the real key in keys/, no key verifies: Signer is empty.
+	// Without the real key in keys/, no key verifies: the claims' Signer is empty, and the seal no
+	// longer counts as one (kton-review F1), so there is no sealed revision.
 	if err := os.Remove(filepath.Join(dir, KeyDir, real+".pub")); err != nil {
 		t.Fatal(err)
 	}
-	if _, seal, err := p.Sealed(); err != nil || seal.Signer != "" {
-		t.Fatalf("no carried key verifies, Signer must be empty, got %q (%v)", seal.Signer, err)
+	if _, _, err := p.Sealed(); err == nil {
+		t.Fatal("an unverified seal must not make a sealed revision")
+	}
+	rev, err := p.Revision("v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := rev.Claims()
+	if err != nil || len(claims) == 0 {
+		t.Fatalf("claims %d (%v)", len(claims), err)
+	}
+	for _, c := range claims {
+		if c.Signer != "" {
+			t.Fatalf("no carried key verifies, Signer must be empty, got %q", c.Signer)
+		}
 	}
 }
 

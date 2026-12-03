@@ -90,12 +90,8 @@ func (r *Revision) Invocations() ([]StepInvocation, *NormalizerCall, error) {
 		b, _ := o["counter"].(bool)
 		counterFlag[m] = b
 	}
-	holeStep := map[string]bool{}
-	for _, h := range ray.Holes {
-		holeStep[h.Step] = true
-	}
+	holeStep, probs := holeSteps(ray)
 	var reg *pregistry.Registry // opened only when a counter needs its run's output hash
-	var probs []string
 	var out []StepInvocation
 	var norm *NormalizerCall
 	steps := map[string]bool{}
@@ -107,17 +103,12 @@ func (r *Revision) Invocations() ([]StepInvocation, *NormalizerCall, error) {
 			probs = append(probs, err.Error())
 			continue
 		}
-		if holeStep[st.ID] {
+		if _, isNorm := holeStep[st.ID]; isNorm {
 			if norm != nil {
 				probs = append(probs, fmt.Sprintf("two normaliser steps (%s, %s)", norm.ID, st.ID))
 				continue
 			}
-			hole := ""
-			for _, h := range ray.Holes {
-				if h.Step == st.ID {
-					hole = h.Slot
-				}
-			}
+			hole := holeStep[st.ID]
 			staged := []StagedFile{} // the hole is filled by the output to normalise, not staged from the package
 			for _, f := range others {
 				if f.Slot != hole {
@@ -275,4 +266,18 @@ func (p *Package) SealedRevision(label string, notLatest bool) (*Revision, Claim
 		return nil, ClaimInfo{}, nil, fmt.Errorf("revision %s has claims after its last seal (sealed %s, head %s)", label, short(str(last.Object["hash"])), short(head))
 	}
 	return r, last, mine, nil
+}
+
+// holeSteps maps each step a ray hole points to (the normaliser) to the hole's slot. A step with two
+// holes is refused rather than one of them silently taken (kton-review, nit on #11).
+func holeSteps(ray *ktonpkg.Ray) (map[string]string, []string) {
+	out := map[string]string{}
+	var probs []string
+	for _, h := range ray.Holes {
+		if _, ok := out[h.Step]; ok {
+			probs = append(probs, fmt.Sprintf("step %s has two holes", h.Step))
+		}
+		out[h.Step] = h.Slot
+	}
+	return out, probs
 }
