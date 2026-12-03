@@ -59,7 +59,7 @@ func BuildTemplates(dir, name, label, templateDir, queryDir string, key ed25519.
 	if probs := r.TemplateProblems(); len(probs) > 0 {
 		return nil, nil, fmt.Errorf("the templates do not hold together: %s", strings.Join(probs, "; "))
 	}
-	if _, err := r.Seal(); err != nil {
+	if err := sealOnce(r); err != nil {
 		return nil, nil, err
 	}
 	return p, r, nil

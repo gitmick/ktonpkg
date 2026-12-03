@@ -41,6 +41,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -227,12 +228,35 @@ func (r *Revision) Claim(subject, predicate string, object map[string]any) (stri
 
 // Seal trägt den Kopf der Revision in die Kette des Pakets ein. Zwischensiegel sind erlaubt; was
 // ein Siegel bedeutet, sagt das Profil der Paketart, nicht das Format.
+//
+// A head is sealed once: when a seal of this revision already names the current head, Seal writes
+// nothing and returns that seal's id with an *AlreadySealedError. Two seals at one head attest the
+// same state and only leave a consumer asking which one counts (qm-oversight RR-F3: scope tool seals
+// itself, and a later scope seal added a second seal at the same head).
 func (r *Revision) Seal() (string, error) {
 	head, err := r.P.head(r.ID)
 	if err != nil {
 		return "", err
 	}
+	seals, err := r.P.Seals()
+	if err != nil {
+		return "", err
+	}
+	for _, s := range seals {
+		if s.Subject == r.ID && str(s.Object["hash"]) == head {
+			return s.ID, &AlreadySealedError{Revision: r.Label, Seal: s.ID, Head: head}
+		}
+	}
 	return r.P.claim(r.P.ID, r.ID, SealPredicate, map[string]any{"hash": head})
+}
+
+// AlreadySealedError says the revision's current head is sealed already, and by which seal.
+type AlreadySealedError struct {
+	Revision, Seal, Head string
+}
+
+func (e *AlreadySealedError) Error() string {
+	return fmt.Sprintf("revision %s is sealed at its head %s already (seal %s); nothing written", e.Revision, short(e.Head), e.Seal)
 }
 
 // Claims listet die Claims einer Revision in Kettenreihenfolge.
@@ -246,13 +270,24 @@ func (p *Package) Seals() ([]ClaimInfo, error) {
 	}
 	var out []ClaimInfo
 	for _, c := range cs {
-		// Only seals a key in keys/ verifies: an unverified one must not be returned as the revision's
-		// seal (kton-review F1 on #10/#11).
+		// Only seals a key in keys/ verifies: an unverified one must neither block the package's own
+		// seal nor be returned as the revision's seal (kton-review F1 on #10/#11).
 		if c.Predicate == SealPredicate && c.Signer != "" {
 			out = append(out, c)
 		}
 	}
 	return out, nil
+}
+
+// sealOnce is Seal for a builder: a head that is sealed already is the wanted state, not an error.
+// Only `scope seal` reports it (kton-review F2).
+func sealOnce(r *Revision) error {
+	_, err := r.Seal()
+	var already *AlreadySealedError
+	if errors.As(err, &already) {
+		return nil
+	}
+	return err
 }
 
 // ClaimInfo ist ein gelesener Claim.

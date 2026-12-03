@@ -3,6 +3,7 @@ package scope
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -182,6 +183,15 @@ func TestSeal_AnyNumberOfSealsEachNamingAHeadOfItsRevision(t *testing.T) {
 	seals, err := p.Seals()
 	if err != nil || len(seals) != 3 {
 		t.Fatalf("drei Siegel erwartet, bekam %d (%v)", len(seals), err)
+	}
+	// The same head again: refused, the existing seal named, nothing written (RR-F3).
+	id, err := r2.Seal()
+	var already *AlreadySealedError
+	if !errors.As(err, &already) || id != seals[2].ID || already.Seal != seals[2].ID {
+		t.Fatalf("second seal of one head: id %s err %v, want the existing %s", id, err, seals[2].ID)
+	}
+	if again, _ := p.Seals(); len(again) != 3 {
+		t.Fatalf("a refused seal wrote a claim: %d seals", len(again))
 	}
 	if problems := p.Verify(); len(problems) > 0 {
 		t.Fatalf("Verify: %v", problems)
@@ -381,5 +391,74 @@ func TestVerify_ReasonsAreEnglish(t *testing.T) {
 		if german.MatchString(m) {
 			t.Errorf("German reason: %s", m)
 		}
+	}
+}
+
+// A seal no key in keys/ verifies is not a seal: it neither blocks the package's own seal nor counts
+// as one (kton-review F1).
+func TestSeal_AnUnverifiedSealNeitherBlocksNorCounts(t *testing.T) {
+	_, p, r, key := convert(t)
+	keysDir := filepath.Join(p.Dir, "keys")
+	before := map[string]bool{}
+	ents, _ := os.ReadDir(keysDir)
+	for _, e := range ents {
+		before[e.Name()] = true
+	}
+	_, foreign, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.WithSigner(foreign, Options{Clock: fixedClock()})
+	r.P = p
+	if _, err := r.Seal(); err != nil {
+		t.Fatal(err)
+	}
+	ents, _ = os.ReadDir(keysDir)
+	removed := 0
+	for _, e := range ents {
+		if !before[e.Name()] {
+			if err := os.Remove(filepath.Join(keysDir, e.Name())); err != nil {
+				t.Fatal(err)
+			}
+			removed++
+		}
+	}
+	if removed != 1 {
+		t.Fatalf("expected the foreign key's file in keys/, removed %d", removed)
+	}
+	if seals, _ := p.Seals(); len(seals) != 0 {
+		t.Fatalf("the unverified seal counts: %v", seals)
+	}
+	p.WithSigner(key, Options{Clock: fixedClock()})
+	r.P = p
+	id, err := r.Seal()
+	if err != nil {
+		t.Fatalf("the package's own seal was refused: %v", err)
+	}
+	seals, _ := p.Seals()
+	if len(seals) != 1 || seals[0].ID != id || seals[0].Signer == "" {
+		t.Fatalf("seals %v, want only the own seal %s", seals, id)
+	}
+	if got, ci, err := p.Sealed(); err != nil || got.ID != r.ID || ci.ID != id {
+		t.Fatalf("Sealed: %v %v (%v)", got, ci.ID, err)
+	}
+}
+
+// A builder that meets its head sealed already has what it wants (kton-review F2).
+func TestSealOnce_AnAlreadySealedHeadIsDone(t *testing.T) {
+	_, p, r, key := convert(t)
+	p.WithSigner(key, Options{Clock: fixedClock()})
+	r.P = p
+	if err := sealOnce(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := sealOnce(r); err != nil {
+		t.Fatalf("second sealOnce: %v", err)
+	}
+	if _, err := r.Seal(); err == nil {
+		t.Fatal("Seal itself must still report the sealed head")
+	}
+	if seals, _ := p.Seals(); len(seals) != 1 {
+		t.Fatalf("%d seals, want 1", len(seals))
 	}
 }
