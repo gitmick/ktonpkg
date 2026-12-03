@@ -481,11 +481,30 @@ func (p *Package) chain(scope string) ([]ClaimInfo, error) {
 	if err := p.flush(); err != nil {
 		return nil, err
 	}
+	keys, _ := p.keys() // no keys/: no claim has a verified signer
+	// The verified chain is cached by its head (chaincache.go).
+	var key *chainKey
+	if sh, err := nregistry.ScopeHeads(scope, filepath.Join(p.Dir, NektonDir)); err == nil &&
+		len(sh.Heads) == 1 && sh.Unresolved == 0 && sh.Unreadable == 0 {
+		key = &chainKey{Scope: scope, Head: sh.Heads[0], Len: sh.ChainLen, Keys: keysPrint(keys)}
+		if cs, ok := loadChain(*key); ok {
+			chainCacheHits.Add(1)
+			return cs, nil
+		}
+	}
+	out, err := p.readChain(scope, keys)
+	if err == nil && key != nil {
+		storeChain(*key, out)
+	}
+	return out, err
+}
+
+// readChain reads a scope's chain from the whole store and verifies each claim's signer against keys.
+func (p *Package) readChain(scope string, keys []ed25519.PublicKey) ([]ClaimInfo, error) {
 	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
 	if err != nil {
 		return nil, err
 	}
-	keys, _ := p.keys() // no keys/: no claim has a verified signer
 	byPrev := map[string]ClaimInfo{}
 	for _, rec := range reg.Records(0) {
 		st, _, err := nclaim.ParseEnvelope(rec.Envelope)
