@@ -1,10 +1,16 @@
 package scope
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+
+	nregistry "kton.dev/nekton/registry"
+	"kton.dev/plankton/core"
 )
 
 // The tests never write into the user's cache dir.
@@ -126,15 +132,146 @@ func TestChainCache_ABadFileIsNotUsed(t *testing.T) {
 	}
 }
 
-// A cached chain whose links are broken does not fit its key.
+// A cached chain whose links are broken does not fit.
 func TestChainCache_FitsChecksTheLinks(t *testing.T) {
 	cs := []ClaimInfo{{ID: "a", Prev: "s"}, {ID: "b", Prev: "a"}}
-	k := chainKey{Scope: "s", Head: "b", Len: 2}
-	if !k.fits(cs) {
+	if !fits("s", "b", cs) {
 		t.Fatal("a linked chain does not fit")
 	}
+	if fits("s", "a", cs) {
+		t.Fatal("a chain fits another head")
+	}
 	cs[1].Prev = "x"
-	if k.fits(cs) {
+	if fits("s", "b", cs) {
 		t.Fatal("a broken link fits")
+	}
+}
+
+// The file the key is taken from is the one nekton writes the scope's claims into.
+func TestChainCache_TheScopeFileIsNektons(t *testing.T) {
+	_, p, r, _ := convert(t)
+	cs, err := r.Claims()
+	if err != nil || len(cs) == 0 {
+		t.Fatalf("no claims: %v", err)
+	}
+	norm, _ := core.NormalizeContentHash(r.ID)
+	b, err := os.ReadFile(filepath.Join(p.Dir, NektonDir, "objects", "scope", strings.TrimPrefix(norm, "sha256:")+".nekton.jsonl"))
+	if err != nil {
+		t.Fatalf("nekton's scope file moved: %v", err)
+	}
+	for _, c := range cs {
+		if !strings.Contains(string(b), c.ID) {
+			t.Fatalf("claim %s is not in the scope file", c.ID)
+		}
+	}
+}
+
+// sealedWithTwin seals r's head, reads the seals once (filling the cache) and adds a twin of the seal
+// signed by twinKey: the same payload, another signature, appended as its own line.
+func sealedWithTwin(t *testing.T, twinKey ed25519.PrivateKey) (*Package, func() []ClaimInfo) {
+	t.Helper()
+	_, p, r, key := convert(t)
+	p.WithSigner(key, Options{Clock: fixedClock()})
+	r.P = p
+	seal, err := r.Seal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Seals(); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(p.Dir, NektonDir)
+	reg, err := nregistry.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env core.Envelope
+	for _, rec := range reg.Records(0) {
+		if rec.ClaimID == seal {
+			env = rec.Envelope
+		}
+	}
+	payload, err := env.PayloadBytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	twin := core.Envelope{PayloadType: env.PayloadType, Payload: env.Payload}
+	twin.Signatures = append(twin.Signatures, struct {
+		KeyID string `json:"keyid"`
+		Sig   string `json:"sig"`
+	}{core.KeyIDHex(twinKey.Public().(ed25519.PublicKey)), base64.StdEncoding.EncodeToString(ed25519.Sign(twinKey, core.PAE(env.PayloadType, payload)))})
+	if _, _, err := reg.Add(twin); err != nil {
+		t.Fatal(err)
+	}
+	fresh := func() []ClaimInfo {
+		t.Helper()
+		t.Setenv("KTONPKG_CHAIN_CACHE", "off")
+		forget()
+		defer forget()
+		s, err := p.Seals()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	return p, fresh
+}
+
+// kton-review F1/F2 (a): a twin of a package seal signed by a foreign key. The seal stays (any line of
+// the claim verifying under a package key counts), and the cache agrees with a fresh read.
+func TestChainCache_AForeignTwinKeepsTheSeal(t *testing.T) {
+	p, fresh := sealedWithTwin(t, newKey(t))
+	forget()
+	cached, err := p.Seals()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := fresh()
+	if len(f) != 1 || !reflect.DeepEqual(cached, f) {
+		t.Fatalf("seals: cache %d, fresh %d (want 1 and equal)", len(cached), len(f))
+	}
+}
+
+// kton-review F1 (b): a seal cached as foreign (no package key verifies it), then a package key
+// co-signs it as a twin. The head and length stay; the cache must still see the new signer.
+func TestChainCache_ACoSigningTwinIsSeen(t *testing.T) {
+	_, p, r, key := convert(t)
+	foreign := newKey(t)
+	p.WithSigner(foreign, Options{Clock: fixedClock()}) // writes foreign's .pub into keys/
+	r.P = p
+	seal, err := r.Seal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := foreign.Public().(ed25519.PublicKey)
+	if err := os.Remove(filepath.Join(p.Dir, KeyDir, core.KeyIDHex(pub)+".pub")); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := p.Seals(); err != nil || len(s) != 0 {
+		t.Fatalf("a seal under a key not in keys/ counts: %d %v", len(s), err)
+	}
+	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env core.Envelope
+	for _, rec := range reg.Records(0) {
+		if rec.ClaimID == seal {
+			env = rec.Envelope
+		}
+	}
+	payload, _ := env.PayloadBytes()
+	twin := core.Envelope{PayloadType: env.PayloadType, Payload: env.Payload}
+	twin.Signatures = append(twin.Signatures, struct {
+		KeyID string `json:"keyid"`
+		Sig   string `json:"sig"`
+	}{core.KeyIDHex(key.Public().(ed25519.PublicKey)), base64.StdEncoding.EncodeToString(ed25519.Sign(key, core.PAE(env.PayloadType, payload)))})
+	if _, _, err := reg.Add(twin); err != nil {
+		t.Fatal(err)
+	}
+	forget()
+	s, err := p.Seals()
+	if err != nil || len(s) != 1 || s[0].ID != seal {
+		t.Fatalf("the co-signed seal is not seen: %d %v", len(s), err)
 	}
 }
