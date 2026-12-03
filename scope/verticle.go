@@ -334,6 +334,7 @@ func sortedKeys[T any](m map[string]T) []string {
 //	<src>/ui/<name>.json          UIEntry (a C2 slot entry)
 //	<src>/ui/blocks/<name>.json   Block
 //	<src>/ui/compositions/<n>.json Composition
+//	<src>/ui/host/<id>.json        HostSource (host.go)
 //	<src>/content/<path>          what compositions show, as content/<path>
 //	<src>/viewers/<viewer>/…      a viewer tree the package carries (pinned at <package>@<label>)
 //	<src>/requires.json           optional: the packages it needs (ParseRequires)
@@ -374,6 +375,7 @@ func BuildVerticle(dir, name, label, src string, key ed25519.PrivateKey, opt Opt
 		{"ui", ".json", r.AddUI},
 		{"ui/blocks", ".json", r.AddBlock},
 		{"ui/compositions", ".json", r.AddComposition},
+		{"ui/host", ".json", r.AddHostSource},
 	} {
 		files, err := ktonpkg.NamedFiles(filepath.Join(src, part.dir), part.ext)
 		if err != nil {
