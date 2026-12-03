@@ -41,6 +41,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -269,13 +270,24 @@ func (p *Package) Seals() ([]ClaimInfo, error) {
 	}
 	var out []ClaimInfo
 	for _, c := range cs {
-		// Only seals a key in keys/ verifies: an unverified one must not be returned as the revision's
-		// seal (kton-review F1 on #10/#11).
+		// Only seals a key in keys/ verifies: an unverified one must neither block the package's own
+		// seal nor be returned as the revision's seal (kton-review F1 on #10/#11).
 		if c.Predicate == SealPredicate && c.Signer != "" {
 			out = append(out, c)
 		}
 	}
 	return out, nil
+}
+
+// sealOnce is Seal for a builder: a head that is sealed already is the wanted state, not an error.
+// Only `scope seal` reports it (kton-review F2).
+func sealOnce(r *Revision) error {
+	_, err := r.Seal()
+	var already *AlreadySealedError
+	if errors.As(err, &already) {
+		return nil
+	}
+	return err
 }
 
 // ClaimInfo ist ein gelesener Claim.

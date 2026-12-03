@@ -365,7 +365,7 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 	if probs := r.ToolProblems(); len(probs) > 0 {
 		return nil, nil, fmt.Errorf("not sealed: %s", strings.Join(probs, "; "))
 	}
-	if _, err := r.Seal(); err != nil {
+	if err := sealOnce(r); err != nil {
 		return nil, nil, err
 	}
 	return p, r, nil

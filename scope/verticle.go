@@ -453,7 +453,7 @@ func BuildVerticle(dir, name, label, src string, key ed25519.PrivateKey, opt Opt
 	if probs := append(r.TemplateProblems(), r.VerticleProblems()...); len(probs) > 0 {
 		return nil, nil, fmt.Errorf("the verticle does not hold together: %s", strings.Join(probs, "; "))
 	}
-	if _, err := r.Seal(); err != nil {
+	if err := sealOnce(r); err != nil {
 		return nil, nil, err
 	}
 	return p, r, nil
