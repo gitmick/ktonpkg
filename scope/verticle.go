@@ -343,11 +343,17 @@ func sortedKeys[T any](m map[string]T) []string {
 //
 // Into an existing package of the same name it adds the revision (the label must be new). It refuses
 // to seal a revision whose declarations do not hold together (VerticleProblems).
-func BuildVerticle(dir, name, label, src string, key ed25519.PrivateKey, opt Options) (*Package, *Revision, error) {
+func BuildVerticle(dir, name, label, src string, key ed25519.PrivateKey, opt Options) (pkg *Package, rev *Revision, err error) {
 	p, err := createOrOpen(dir, name, label, key, opt)
 	if err != nil {
 		return nil, nil, err
 	}
+	p.beginBatch() // one write per batch instead of one store read per claim (batch.go)
+	defer func() {
+		if ferr := p.endBatch(); ferr != nil && err == nil {
+			pkg, rev, err = nil, nil, ferr
+		}
+	}()
 	r, err := p.NewRevision(label)
 	if err != nil {
 		return nil, nil, err
