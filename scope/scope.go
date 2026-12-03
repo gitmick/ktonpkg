@@ -481,11 +481,40 @@ func (p *Package) chain(scope string) ([]ClaimInfo, error) {
 	if err := p.flush(); err != nil {
 		return nil, err
 	}
+	keys, _ := p.keys() // no keys/: no claim has a verified signer
+	// The verified chain is cached by the bytes of the scope's file (chaincache.go).
+	file, fileOK := scopeFileDigest(filepath.Join(p.Dir, NektonDir), scope)
+	key := chainKey{Scope: scope, File: file, Keys: keysPrint(keys)}
+	if fileOK {
+		if cs, ok := loadChain(key); ok {
+			chainCacheHits.Add(1)
+			return cs, nil
+		}
+	}
+	out, err := p.readChain(scope, keys)
+	if err != nil || !fileOK {
+		return out, err
+	}
+	// Cached only when the scope is one chain over a whole file, and the file did not change while
+	// the chain was read (a writer in between would leave the old chain under the new bytes).
+	sh, err := nregistry.ScopeHeads(scope, filepath.Join(p.Dir, NektonDir))
+	if after, ok := scopeFileDigest(filepath.Join(p.Dir, NektonDir), scope); err == nil && ok && after == file &&
+		len(sh.Heads) == 1 && sh.Unresolved == 0 && sh.Unreadable == 0 && len(out) == sh.ChainLen {
+		storeChain(key, sh.Heads[0], out)
+	}
+	return out, nil
+}
+
+// readChain reads a scope's chain from the whole store. A claim's Signer is the smallest keyid of a
+// key in keys under which ANY stored line of that claim verifies: a twin (the same payload under
+// another signature) neither takes a package signature away nor depends on line order (kton-review
+// F2 on #13).
+func (p *Package) readChain(scope string, keys []ed25519.PublicKey) ([]ClaimInfo, error) {
 	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
 	if err != nil {
 		return nil, err
 	}
-	keys, _ := p.keys() // no keys/: no claim has a verified signer
+	signer := map[string]string{} // claim id -> smallest verifying package keyid
 	byPrev := map[string]ClaimInfo{}
 	for _, rec := range reg.Records(0) {
 		st, _, err := nclaim.ParseEnvelope(rec.Envelope)
@@ -506,7 +535,11 @@ func (p *Package) chain(scope string) ([]ClaimInfo, error) {
 		if json.Unmarshal(st.Predicate, &body) == nil {
 			ci.Object = body.Object
 		}
-		ci.Signer = core.VerifiedSignerKeyID(rec.Envelope, keys)
+		for i, ok := range core.VerifiedKeys(rec.Envelope, keys) {
+			if id := core.KeyIDHex(keys[i]); ok && (signer[ci.ID] == "" || id < signer[ci.ID]) {
+				signer[ci.ID] = id
+			}
+		}
 		byPrev[pr.Prev] = ci
 	}
 	var out []ClaimInfo
@@ -515,6 +548,7 @@ func (p *Package) chain(scope string) ([]ClaimInfo, error) {
 		if !ok {
 			break
 		}
+		ci.Signer = signer[ci.ID]
 		out = append(out, ci)
 		cur = ci.ID
 	}
