@@ -24,7 +24,7 @@ import (
 //
 // Deprecated for tool packages: use BuildTool, whose references are measured runs and whose
 // steps run in an image pinned by digest. FromBundle stays for old kton-package/1 bundles.
-func FromBundle(b *ktonpkg.Bundle, dir, label string, key ed25519.PrivateKey, opt Options) (*Package, *Revision, error) {
+func FromBundle(b *ktonpkg.Bundle, dir, label string, key ed25519.PrivateKey, opt Options) (pkg *Package, rev *Revision, err error) {
 	if b.Ray == nil || (b.Package.Kind != ktonpkg.KindRay && b.Package.Kind != ktonpkg.KindTool) {
 		return nil, nil, fmt.Errorf("%s is neither a workflow nor a tool package", b.Dir)
 	}
@@ -36,6 +36,12 @@ func FromBundle(b *ktonpkg.Bundle, dir, label string, key ed25519.PrivateKey, op
 	if err != nil {
 		return nil, nil, err
 	}
+	p.beginBatch() // one write per batch instead of one store read per claim (batch.go)
+	defer func() {
+		if ferr := p.endBatch(); ferr != nil && err == nil {
+			pkg, rev, err = nil, nil, ferr
+		}
+	}()
 	r, err := p.NewRevision(label)
 	if err != nil {
 		return nil, nil, err

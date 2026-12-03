@@ -197,7 +197,7 @@ func LoadToolSource(src string) (*ToolSource, error) {
 // Each member becomes a step in the image with its requirement hashes; each member's measured run
 // is added as a reference run, and the spectrum names their outputs. The revision is sealed only if
 // ToolProblems finds nothing; otherwise nothing is sealed and the problems are the error.
-func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKey, opt Options) (*Package, *Revision, error) {
+func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKey, opt Options) (pkg *Package, rev *Revision, err error) {
 	s, err := LoadToolSource(src)
 	if err != nil {
 		return nil, nil, err
@@ -274,6 +274,12 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 	if err != nil {
 		return nil, nil, err
 	}
+	p.beginBatch() // one write per batch instead of one store read per claim (batch.go)
+	defer func() {
+		if ferr := p.endBatch(); ferr != nil && err == nil {
+			pkg, rev, err = nil, nil, ferr
+		}
+	}()
 	r, err := p.NewRevision(label)
 	if err != nil {
 		return nil, nil, err

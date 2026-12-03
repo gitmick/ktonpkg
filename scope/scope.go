@@ -88,6 +88,7 @@ type Package struct {
 
 	key   ed25519.PrivateKey // nur zum Schreiben
 	clock func() time.Time
+	batch *claimBatch // claims signed and not yet written (batch.go)
 }
 
 // Options steuert das Anlegen.
@@ -180,6 +181,9 @@ func (p *Package) NewRevision(label string) (*Revision, error) {
 
 // Revisions listet die Revisionen, nach Bezeichnung.
 func (p *Package) Revisions() ([]*Revision, error) {
+	if err := p.flush(); err != nil {
+		return nil, err
+	}
 	seeds, err := readSeeds(p.Dir)
 	if err != nil {
 		return nil, err
@@ -406,20 +410,31 @@ func (p *Package) claim(scope, subject, predicate string, object map[string]any)
 	} else {
 		spec.Subject = []nclaim.SubjectSpec{{URI: subject}}
 	}
-	return p.addClaim(spec)
+	id, err := p.addClaim(spec)
+	if err == nil && p.batch != nil {
+		p.batch.heads[scope] = id
+		p.batch.dirty[scope] = true
+	}
+	return id, err
 }
 
+// addClaim signs spec and writes it, or in a batch queues it (batch.go).
 func (p *Package) addClaim(spec nclaim.Spec) (string, error) {
 	env, id, err := nclaim.SignWith(spec, p.key)
 	if err != nil {
 		return "", err
 	}
-	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
-	if err != nil {
-		return "", err
+	if p.batch != nil {
+		p.batch.envs = append(p.batch.envs, env)
+		p.batch.ids = append(p.batch.ids, id)
+		return id, nil
 	}
-	if _, _, err := reg.Add(env); err != nil {
-		return "", fmt.Errorf("the nekton registry refused %s: %w", id, err)
+	dir := filepath.Join(p.Dir, NektonDir)
+	if oneByOne {
+		return id, addOne(dir, env, id)
+	}
+	if err := addAll(dir, []core.Envelope{env}, []string{id}); err != nil {
+		return "", err
 	}
 	return id, nil
 }
@@ -436,13 +451,24 @@ func (p *Package) AddFoton(env core.Envelope) (string, error) {
 
 // head ist der Kopf eines Scopes; bei einem frischen Scope der Seed selbst.
 func (p *Package) head(scope string) (string, error) {
-	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
+	if p.batch != nil {
+		if h, ok := p.batch.heads[scope]; ok {
+			return h, nil // the claim signed last into this scope, written or not
+		}
+	}
+	if err := p.flush(); err != nil {
+		return "", err
+	}
+	sh, err := nregistry.ScopeHeads(scope, filepath.Join(p.Dir, NektonDir))
 	if err != nil {
 		return "", err
 	}
-	heads, _, ok := reg.Heads(scope)
-	if !ok {
+	heads := sh.Heads
+	if !sh.Known {
 		return "", fmt.Errorf("no scope %s in the package", scope)
+	}
+	if sh.Unreadable > 0 || sh.Unresolved > 0 {
+		return "", fmt.Errorf("scope %s: %d unreadable lines, %d unresolved claims: its head is not certain", scope, sh.Unreadable, sh.Unresolved)
 	}
 	if len(heads) != 1 {
 		return "", fmt.Errorf("scope %s has %d heads; a revision is written in one line", scope, len(heads))
@@ -452,6 +478,9 @@ func (p *Package) head(scope string) (string, error) {
 
 // chain liest die Claims eines Scopes in Kettenreihenfolge (vom Seed zum Kopf).
 func (p *Package) chain(scope string) ([]ClaimInfo, error) {
+	if err := p.flush(); err != nil {
+		return nil, err
+	}
 	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
 	if err != nil {
 		return nil, err

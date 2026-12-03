@@ -14,11 +14,17 @@ import (
 // (<name>.json) und die SPARQL-Abfragen aus queryDir (<name>.rq), als Revision label, versiegelt.
 // Ein solches Paket ist das Vokabular, das ein Cockpit für eine Art von Arbeit braucht — die Wörter,
 // mit denen es Aussagen macht, und die Fragen, mit denen es sucht.
-func BuildTemplates(dir, name, label, templateDir, queryDir string, key ed25519.PrivateKey, opt Options) (*Package, *Revision, error) {
+func BuildTemplates(dir, name, label, templateDir, queryDir string, key ed25519.PrivateKey, opt Options) (pkg *Package, rev *Revision, err error) {
 	p, err := Create(dir, name, key, opt)
 	if err != nil {
 		return nil, nil, err
 	}
+	p.beginBatch() // one write per batch instead of one store read per claim (batch.go)
+	defer func() {
+		if ferr := p.endBatch(); ferr != nil && err == nil {
+			pkg, rev, err = nil, nil, ferr
+		}
+	}()
 	r, err := p.NewRevision(label)
 	if err != nil {
 		return nil, nil, err
