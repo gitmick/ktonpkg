@@ -3,6 +3,7 @@ package scope
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -182,6 +183,15 @@ func TestSeal_AnyNumberOfSealsEachNamingAHeadOfItsRevision(t *testing.T) {
 	seals, err := p.Seals()
 	if err != nil || len(seals) != 3 {
 		t.Fatalf("drei Siegel erwartet, bekam %d (%v)", len(seals), err)
+	}
+	// The same head again: refused, the existing seal named, nothing written (RR-F3).
+	id, err := r2.Seal()
+	var already *AlreadySealedError
+	if !errors.As(err, &already) || id != seals[2].ID || already.Seal != seals[2].ID {
+		t.Fatalf("second seal of one head: id %s err %v, want the existing %s", id, err, seals[2].ID)
+	}
+	if again, _ := p.Seals(); len(again) != 3 {
+		t.Fatalf("a refused seal wrote a claim: %d seals", len(again))
 	}
 	if problems := p.Verify(); len(problems) > 0 {
 		t.Fatalf("Verify: %v", problems)

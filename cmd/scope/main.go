@@ -4,6 +4,7 @@
 //	scope inspect <paket>                                                  Paket, Revisionen, Siegel, Prüfbefund
 //	scope view <paket> <revision>                                          lesbare Ansicht nach files/<revision>/
 //	scope seal <paket> <revision> --key <schlüssel>                        den Kopf der Revision versiegeln
+//	                                                                       (ein schon versiegelter Kopf: exit 1)
 //	scope invocation <paket> <revision> [member] [--not-latest]            wie jedes Mitglied läuft (JSON),
 //	                                                                       nur die zuletzt versiegelte Revision
 //	scope add-run <paket> <revision> <foton-id> --registry <plankton-dir> --root <dir>
@@ -27,6 +28,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -104,6 +106,11 @@ func main() {
 		r, err := p.Revision(args[1])
 		check(err)
 		id, err := r.Seal()
+		var already *scope.AlreadySealedError
+		if errors.As(err, &already) {
+			emit(map[string]any{"seal": id, "problems": []string{err.Error()}})
+			os.Exit(1)
+		}
 		check(err)
 		emit(map[string]any{"seal": id, "problems": p.Verify()})
 	case "invocation":
