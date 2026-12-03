@@ -1,0 +1,7 @@
+srv.pem: OK
+rc=0
+X509v3 Subject Alternative Name: 
+    DNS:iq.example.test
+SHA2-256(stdin)= ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+error 20 at 0 depth lookup: unable to get local issuer certificate
+rc=2

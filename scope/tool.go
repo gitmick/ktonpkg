@@ -31,6 +31,10 @@ const RunBuild = "build"
 type ToolSource struct {
 	Name string `json:"name"`
 	Of   string `json:"of,omitempty"`
+	// Spectrum is the spectrum's own name, by what it checks (ktonpkg.SpectrumNameProblems):
+	// <publisher>/<subject>/<check>. Required for a package named under the naming rule
+	// (<publisher>/<tool>); a package from before the rule names its spectrum after itself.
+	Spectrum string `json:"spectrum,omitempty"`
 	// Image is where every step runs, pinned by digest: qualification is always against it (D2).
 	Image string `json:"image"`
 	// Command is the command frame as it runs in Image, args lines, e.g. "Rscript\n<command-file>".
@@ -270,6 +274,9 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 		}
 	}
 
+	if probs := NamingProblems(dir, s.Name, label, s.Spectrum); probs != nil {
+		return nil, nil, fmt.Errorf("naming: %s", strings.Join(probs, "; "))
+	}
 	p, err := createOrOpen(dir, s.Name, label, key, opt)
 	if err != nil {
 		return nil, nil, err
@@ -298,7 +305,11 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 			return nil, nil, err
 		}
 	}
-	spec := ktonpkg.Spectrum{Spectrum: s.Name, Of: s.Of}
+	spectrumName := s.Spectrum
+	if spectrumName == "" {
+		spectrumName = s.Name // a package from before the naming rule
+	}
+	spec := ktonpkg.Spectrum{Spectrum: spectrumName, Of: s.Of}
 	for _, m := range s.Members {
 		run, ok := measured[m.Name]
 		if !ok {
@@ -974,4 +985,26 @@ func frontmatterKey(doc []byte) string {
 		}
 	}
 	return ""
+}
+
+// NamingProblems applies the naming rule (ktonpkg naming.go, MH 02.12.2026) to a tool package
+// revision about to be built in dir. A new package must be named <publisher>/<tool>, its revision
+// label must be a version, and its spectrum must have a name of its own. A package that exists
+// already under a name from before the rule (no publisher) keeps that name and its labels.
+func NamingProblems(dir, name, label, spectrum string) []string {
+	_, statErr := os.Stat(filepath.Join(dir, NektonDir))
+	legacy := !strings.Contains(name, "/")
+	if legacy && statErr == nil {
+		return nil // sealed before the rule: unchanged
+	}
+	probs := ktonpkg.PackageNameProblems(name)
+	if _, err := ktonpkg.ParseVersion(label); err != nil {
+		probs = append(probs, "revision label: "+err.Error())
+	}
+	if spectrum == "" {
+		probs = append(probs, "no spectrum name (tool.json \"spectrum\": <publisher>/<subject>/<check>)")
+	} else {
+		probs = append(probs, ktonpkg.SpectrumNameProblems(spectrum)...)
+	}
+	return probs
 }
