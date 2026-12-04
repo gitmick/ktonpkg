@@ -10,13 +10,13 @@ import (
 // a block that reads host sources, and a side-bar view over the sessions with two host acts.
 func hostFiles(edit map[string]string) map[string]string {
 	files := map[string]string{
-		"ui/host/sessions.json": `{"id":"sessions","format":"rows","columns":["name","state","dir","owner","surface","waitingFor"],
+		"ui/host/sessions.json": `{"id":"sessions","format":"rows","columns":["name","state","host","pending","dir","owner","surface","waitingFor"],
 			"read":["open","focus","afterAct","refresh",{"interval":30}]}`,
 		"ui/host/status.json":   `{"format":"text","read":["open","refresh"]}`,
 		"ui/blocks/rows.json":   `{"viewer":"preview","requires":["host@1"]}`,
 		"ui/blocks/status.json": `{"viewer":"preview","optional":["host@1"]}`,
 		"ui/compositions/sessions.json": `{"kind":"view",
-			"options":{"place":"sidebar","tree":{"label":"name","description":"state","tooltip":["dir","owner"],"parent":"surface",
+			"options":{"place":"sidebar","tree":{"key":"name","label":"name","description":["state","host","pending"],"tooltip":["dir","owner"],"parent":"surface",
 			  "badge":{"count":"rows","where":{"column":"waitingFor","in":["$me"]}}}},
 			"parts":[{"id":"list","blocks":[{"id":"sessions","use":"rows","source":{"host":"sessions"},
 			  "acts":[{"intent":"host","id":"attach","label":"Attach","kind":"terminal","holes":{"name":"row.name"},
@@ -46,12 +46,13 @@ func TestHost_TheMVPShapesBuildAndCompose(t *testing.T) {
 		t.Fatalf("compose: %v %v", err, needs)
 	}
 	o := c.Root.Options
-	if o == nil || o.Place != "sidebar" || o.Tree == nil || o.Tree.Label != "name" || o.Tree.Badge.Where.In[0] != "$me" {
+	if o == nil || o.Place != "sidebar" || o.Tree == nil || o.Tree.Label != "name" || o.Tree.Badge.Where.In[0] != "$me" ||
+		o.Tree.Key != "name" || strings.Join(o.Tree.Description, ",") != "state,host,pending" {
 		t.Fatalf("the composition's options are not passed through: %+v", o)
 	}
 	u := useByKey(c, "list#sessions")
 	if u == nil || u.Host == nil || u.Host.Package != "render" || u.Host.ID != "sessions" || u.Host.Format != "rows" ||
-		len(u.Host.Columns) != 6 || len(u.Host.Read) != 5 || u.Query != nil || !has(u.Requires, "host@1") {
+		len(u.Host.Columns) != 8 || len(u.Host.Read) != 5 || u.Query != nil || !has(u.Requires, "host@1") {
 		t.Fatalf("the host source is not passed through: %+v", u)
 	}
 	if len(u.Acts) != 2 {
@@ -65,6 +66,21 @@ func TestHost_TheMVPShapesBuildAndCompose(t *testing.T) {
 	b, _ := json.Marshal(u)
 	if strings.Contains(string(b), "argv") || strings.Contains(string(b), "command") {
 		t.Fatalf("a composed host use carries a command: %s", b)
+	}
+}
+
+// A description may be one column; it is passed on as a list of one.
+func TestHost_ADescriptionOfOneColumn(t *testing.T) {
+	f := hostFiles(nil)
+	f["ui/compositions/sessions.json"] = strings.Replace(f["ui/compositions/sessions.json"], `["state","host","pending"]`, `"state"`, 1)
+	r, err := buildUI(t, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := Compose(ComposeRequest{Package: "render", Composition: "sessions", Subject: fixtureSubject,
+		Packages: map[string]*Revision{"render": r}})
+	if err != nil || strings.Join(c.Root.Options.Tree.Description, ",") != "state" {
+		t.Fatalf("description: %v %v", c, err)
 	}
 }
 
@@ -104,8 +120,11 @@ func TestHost_Refusals(t *testing.T) {
 		{"a row hole on a use without rows", hostFiles(map[string]string{"ui/compositions/status.json": `{"kind":"view","parts":[{"blocks":[{"use":"status","source":{"host":"status"},
 			"acts":[{"intent":"host","id":"x","label":"X","kind":"plain","holes":{"n":"row.name"}}]}]}]}`}), "the use has no rows"},
 		{"place not sidebar", comp(`"place":"sidebar"`, `"place":"panel"`), `place "panel" is not one of sidebar`},
-		{"place without a tree", comp(`,"tree":{"label":"name","description":"state","tooltip":["dir","owner"],"parent":"surface",
+		{"place without a tree", comp(`,"tree":{"key":"name","label":"name","description":["state","host","pending"],"tooltip":["dir","owner"],"parent":"surface",
 			  "badge":{"count":"rows","where":{"column":"waitingFor","in":["$me"]}}}`, ``), "place sidebar needs a tree"},
+		{"tree key not a column", comp(`"key":"name"`, `"key":"id"`), `tree key: "id" is not a column`},
+		{"tree description column not a column", comp(`["state","host","pending"]`, `["state","where"]`), `tree description: "where" is not a column`},
+		{"tree description neither column nor list", comp(`["state","host","pending"]`, `{"a":1}`), "a column or a list of columns"},
 		{"tree without a place", comp(`"place":"sidebar",`, ``), "a tree without a place"},
 		{"tree column not in the source", comp(`"label":"name"`, `"label":"title"`), `tree label: "title" is not a column`},
 		{"tree badge count", comp(`"count":"rows"`, `"count":"items"`), `tree badge counts "items"`},

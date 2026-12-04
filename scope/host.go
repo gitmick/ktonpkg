@@ -62,11 +62,33 @@ type CompositionOptions struct {
 
 // Tree is the side-bar tree of a composition: columns of the rows of its one use with a source.
 type Tree struct {
-	Label       string   `json:"label"`
-	Description string   `json:"description,omitempty"`
+	// Key is the column that names a row: stable ids for expand and selection across reads, and
+	// later for a notification once per row (ui-design D1, 04.12.).
+	Key   string `json:"key,omitempty"`
+	Label string `json:"label"`
+	// Description is a column or a list of columns, shown joined with " · ", empty values dropped
+	// (ui-design D2: "running · @ai1 · 3 open").
+	Description Columns  `json:"description,omitempty"`
 	Tooltip     []string `json:"tooltip,omitempty"`
 	Parent      string   `json:"parent,omitempty"`
 	Badge       *Badge   `json:"badge,omitempty"`
+}
+
+// Columns is one column name or a list of them; it is always kept, and passed on, as a list.
+type Columns []string
+
+func (c *Columns) UnmarshalJSON(b []byte) error {
+	var one string
+	if err := json.Unmarshal(b, &one); err == nil {
+		*c = Columns{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return fmt.Errorf("a column or a list of columns: %w", err)
+	}
+	*c = many
+	return nil
 }
 
 // Badge counts the rows ("rows"), or those that match where. "$me" in where.in is the window's identity.
@@ -279,8 +301,11 @@ func (p *uiPackage) compositionOptionsProblems(c Composition) []string {
 			add("tree %s: %q is not a column of the host source %q", what, col, sourced[0].Source.Host)
 		}
 	}
+	column("key", t.Key, false)
 	column("label", t.Label, true)
-	column("description", t.Description, false)
+	for _, c := range t.Description {
+		column("description", c, true)
+	}
 	column("parent", t.Parent, false)
 	for _, c := range t.Tooltip {
 		column("tooltip", c, true)
