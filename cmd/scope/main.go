@@ -314,17 +314,28 @@ func main() {
 	case "spectrum-check":
 		args, regDir := flag(args, "--registry")
 		args, cands := multiFlag(args, "--candidate")
+		args, trustDir := flag(args, "--trust-keys")
 		if len(args) < 1 || len(args) > 2 || regDir == "" {
-			fail("scope spectrum-check <package> [<revision>] --registry <dir> --candidate <member>=<hash>...")
+			fail("scope spectrum-check <package> [<revision>] --registry <dir> --candidate <member>=<hash>... [--trust-keys <dir of *.pub>]")
 		}
 		r := revisionArg(args)
 		// The candidates' registry and the package's own, read together: the reference runs travel in
 		// the package, and the caller's registry is not written to.
 		reg, err := pregistry.OpenUnion(regDir, filepath.Join(r.P.Dir, scope.PlanktonDir))
 		check(err)
-		res, err := r.SpectrumCheck(reg, pairs(cands))
+		if trustDir == "" {
+			res, err := r.SpectrumCheck(reg, pairs(cands))
+			check(err)
+			emit(map[string]any{"outcome": res.Outcome(), "result": res,
+				"signers": map[string]any{"checked": false, "note": "any signer counts; --trust-keys <dir> counts only records a trusted key signed"}})
+			break
+		}
+		keys, err := scope.KeysIn(trustDir)
 		check(err)
-		emit(map[string]any{"outcome": res.Outcome(), "result": res})
+		res, rep, err := r.SpectrumCheckTrusted(reg, keys, pairs(cands))
+		check(err)
+		emit(map[string]any{"outcome": res.Outcome(), "result": res,
+			"signers": map[string]any{"checked": true, "keys": rep.Keys, "kept": rep.Kept, "dropped": rep.Dropped}})
 	case "union":
 		args, namesPath := flag(args, "--names")
 		if len(args) < 2 {
