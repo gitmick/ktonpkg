@@ -19,6 +19,7 @@ import (
 // signed by appKey.
 type trustKeys struct {
 	ref, cand, pkg ed25519.PublicKey // the reference runner, the candidate runner, the package signer
+	other          ed25519.PublicKey // signs a step that only consumes fit's candidate output
 }
 
 func trustFixture(t *testing.T, appKey ed25519.PrivateKey) (*Revision, *pregistry.Registry, map[string]string, trustKeys) {
@@ -51,12 +52,17 @@ func trustFixture(t *testing.T, appKey ed25519.PrivateKey) (*Revision, *pregistr
 	for _, raw := range []string{fitRef, fitCand} {
 		signApplication(t, cand.registry(), ray, core.HashBytes([]byte(raw)), core.HashBytes([]byte(fitRef)), appKey)
 	}
+	// A step that reads fit's candidate output and is no application of the normaliser (kton-review T1
+	// on #15): its signer must not be reported under applications.
+	other := newRunner(t)
+	consumer := &runner{t: t, dir: cand.dir, priv: other.priv, pub: other.pub}
+	consumer.run("Rscript report.R", map[string]string{"c/fit.out": fitCand}, map[string]string{"c/report.txt": "fit 1.5\n"})
 	reg, err = pregistry.OpenUnion(cand.registry(), filepath.Join(rev.P.Dir, PlanktonDir))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cands := map[string]string{"lm": core.HashBytes([]byte(lm)), "fit": core.HashBytes([]byte(fitCand))}
-	return rev, reg, cands, trustKeys{ref: pub(ref.priv), cand: pub(cand.priv), pkg: pub(pkgKey)}
+	return rev, reg, cands, trustKeys{ref: pub(ref.priv), cand: pub(cand.priv), pkg: pub(pkgKey), other: pub(other.priv)}
 }
 
 // The package's own records (its steps' potentials and its ray) are signed by the package key; its
@@ -109,14 +115,14 @@ func TestSpectrumTrusted_TheDeclaredKeysGiveThePlainResult(t *testing.T) {
 	if s := statusOf(plain); s["lm"] != spectrum.Identical || s["fit"] != spectrum.Via {
 		t.Fatalf("the fixture is not identical/via without trust: %v", s)
 	}
-	res, rep, err := rev.SpectrumCheckTrusted(reg, []ed25519.PublicKey{k.ref, k.cand, k.pkg, pub(apps)}, cands)
+	res, rep, err := rev.SpectrumCheckTrusted(reg, []ed25519.PublicKey{k.ref, k.cand, k.pkg, k.other, pub(apps)}, cands)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s := statusOf(res); s["lm"] != spectrum.Identical || s["fit"] != spectrum.Via || res.Outcome() != plain.Outcome() {
 		t.Fatalf("trusted: %v (%s), plain %s", s, res.Outcome(), plain.Outcome())
 	}
-	if rep.Dropped != 0 || rep.Kept == 0 || len(rep.Keys) != 4 {
+	if rep.Dropped != 0 || rep.Kept == 0 || len(rep.Keys) != 5 {
 		t.Fatalf("report: %+v", rep)
 	}
 	// Per member, who signed what: lm's reference bytes come from the reference runner and (L0) the
@@ -129,7 +135,8 @@ func TestSpectrumTrusted_TheDeclaredKeysGiveThePlainResult(t *testing.T) {
 	if lm := by["lm"]; !has(lm.Reference, id(k.ref)) || !has(lm.Reference, id(k.cand)) || !has(lm.Candidate, id(k.cand)) || len(lm.Applications) != 0 {
 		t.Fatalf("lm signers: %+v", lm)
 	}
-	if fit := by["fit"]; !has(fit.Reference, id(k.ref)) || strings.Join(fit.Candidate, ",") != id(k.cand) || strings.Join(fit.Applications, ",") != id(pub(apps)) {
+	if fit := by["fit"]; !has(fit.Reference, id(k.ref)) || strings.Join(fit.Candidate, ",") != id(k.cand) || strings.Join(fit.Applications, ",") != id(pub(apps)) ||
+		has(fit.Applications, id(k.other)) {
 		t.Fatalf("fit signers: %+v", fit)
 	}
 }
@@ -143,7 +150,7 @@ func TestSpectrumTrusted_AnUndeclaredApplicationDoesNotMakeVia(t *testing.T) {
 	if statusOf(plain)["fit"] != spectrum.Via {
 		t.Fatalf("without trust, any application counts: %v", statusOf(plain))
 	}
-	res, rep, err := rev.SpectrumCheckTrusted(reg, []ed25519.PublicKey{k.ref, k.cand, k.pkg}, cands)
+	res, rep, err := rev.SpectrumCheckTrusted(reg, []ed25519.PublicKey{k.ref, k.cand, k.pkg, k.other}, cands)
 	if err != nil {
 		t.Fatal(err)
 	}
