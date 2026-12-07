@@ -25,11 +25,26 @@ import (
 // signed is left out before anything is indexed, so it cannot occupy an id, produce an output or
 // normalise one. The comparison is then plankton's spectrum.Check, unchanged.
 
-// TrustReport says what a trusted check kept: the key ids trusted, the records kept and left out.
+// TrustReport says what a trusted check kept: the key ids trusted, the records kept and left out,
+// and per member which trusted keys signed what the check used.
+//
+// The trusted set has no roles: a record signed by the candidates' key could stand in as a reference,
+// or the reverse (qualification on #15). Members says, per member, the key ids that signed the
+// producers of the reference output, of the candidate output, and the normaliser's applications to
+// either, so a reader can hold each to its role.
 type TrustReport struct {
-	Keys    []string `json:"keys"`
-	Kept    int      `json:"kept"`
-	Dropped int      `json:"dropped"`
+	Keys    []string        `json:"keys"`
+	Kept    int             `json:"kept"`
+	Dropped int             `json:"dropped"`
+	Members []MemberSigners `json:"members,omitempty"`
+}
+
+// MemberSigners are the trusted key ids behind one member's result.
+type MemberSigners struct {
+	Name         string   `json:"name"`
+	Reference    []string `json:"reference"`              // signers of the producers of the reference output
+	Candidate    []string `json:"candidate,omitempty"`    // signers of the producers of the candidate output
+	Applications []string `json:"applications,omitempty"` // signers of the normaliser's applications to either
 }
 
 // TrustedRegistry adds to a new registry at dir every record of reg that a key in keys signed, each
@@ -100,5 +115,48 @@ func (r *Revision) SpectrumCheckTrusted(reg *pregistry.Registry, keys []ed25519.
 		return spectrum.Result{}, rep, err
 	}
 	res, err := r.SpectrumCheck(trusted, candidates)
-	return res, rep, err
+	if err != nil {
+		return res, rep, err
+	}
+	for _, m := range res.Members {
+		ms := MemberSigners{Name: m.Name, Reference: signersOf(trusted, trusted.Producer(m.Reference), keys)}
+		if m.Candidate != "" {
+			ms.Candidate = signersOf(trusted, trusted.Producer(m.Candidate), keys)
+		}
+		if res.Normalizer != "" {
+			var apps []string
+			for _, h := range []string{m.Reference, m.Candidate} {
+				for _, id := range trusted.Uses(h) {
+					if f, ok := trusted.Foton(id); ok {
+						if ref, err := f.Protocol.EffectiveRef(); err == nil && ref == res.Normalizer {
+							apps = append(apps, id)
+						}
+					}
+				}
+			}
+			ms.Applications = signersOf(trusted, apps, keys)
+		}
+		rep.Members = append(rep.Members, ms)
+	}
+	return res, rep, nil
+}
+
+// signersOf are the distinct ids of the keys in keys that signed the records ids, sorted.
+func signersOf(reg *pregistry.Registry, ids []string, keys []ed25519.PublicKey) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, id := range ids {
+		env, ok := reg.Envelope(id)
+		if !ok {
+			continue
+		}
+		for i, ok := range core.VerifiedKeys(env, keys) {
+			if k := core.KeyIDHex(keys[i]); ok && !seen[k] {
+				seen[k] = true
+				out = append(out, k)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }

@@ -335,7 +335,7 @@ func main() {
 		res, rep, err := r.SpectrumCheckTrusted(reg, keys, pairs(cands))
 		check(err)
 		emit(map[string]any{"outcome": res.Outcome(), "result": res,
-			"signers": map[string]any{"checked": true, "keys": rep.Keys, "kept": rep.Kept, "dropped": rep.Dropped}})
+			"signers": map[string]any{"checked": true, "keys": rep.Keys, "kept": rep.Kept, "dropped": rep.Dropped, "members": rep.Members}})
 	case "union":
 		args, namesPath := flag(args, "--names")
 		if len(args) < 2 {

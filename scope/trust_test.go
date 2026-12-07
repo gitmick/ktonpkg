@@ -3,6 +3,7 @@ package scope
 import (
 	"crypto/ed25519"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gitmick/ktonpkg"
@@ -117,6 +118,19 @@ func TestSpectrumTrusted_TheDeclaredKeysGiveThePlainResult(t *testing.T) {
 	}
 	if rep.Dropped != 0 || rep.Kept == 0 || len(rep.Keys) != 4 {
 		t.Fatalf("report: %+v", rep)
+	}
+	// Per member, who signed what: lm's reference bytes come from the reference runner and (L0) the
+	// candidate runner; fit's reference from the reference runner and the normaliser's applications.
+	by := map[string]MemberSigners{}
+	for _, m := range rep.Members {
+		by[m.Name] = m
+	}
+	id := core.KeyIDHex
+	if lm := by["lm"]; !has(lm.Reference, id(k.ref)) || !has(lm.Reference, id(k.cand)) || !has(lm.Candidate, id(k.cand)) || len(lm.Applications) != 0 {
+		t.Fatalf("lm signers: %+v", lm)
+	}
+	if fit := by["fit"]; !has(fit.Reference, id(k.ref)) || strings.Join(fit.Candidate, ",") != id(k.cand) || strings.Join(fit.Applications, ",") != id(pub(apps)) {
+		t.Fatalf("fit signers: %+v", fit)
 	}
 }
 
