@@ -129,9 +129,15 @@ type Area struct {
 
 // AreaScopes are the scope names an area writes records to and reads from; the shell and backend
 // resolve them.
+//
+// Narrow opts the entry in to the narrowed ask (ui-design 07.12., DESIGN.md §9; kton-cockpit #386):
+// the host asks the entry's queries over records and reads only (plus unscoped claims and the
+// reader graph), and a change outside them does not re-ask it. Without it the ask is wide, as
+// before. ktonpkg admits it and passes it on; what it means is the host's.
 type AreaScopes struct {
 	Records string   `json:"records"`
 	Reads   []string `json:"reads,omitempty"`
+	Narrow  bool     `json:"narrow,omitempty"`
 }
 
 // Findings names another package by name, and rule ids (the ?rule of the one finding shape, as in a
