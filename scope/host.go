@@ -72,6 +72,9 @@ type Tree struct {
 	Tooltip     []string `json:"tooltip,omitempty"`
 	Parent      string   `json:"parent,omitempty"`
 	Badge       *Badge   `json:"badge,omitempty"`
+	// BySurface is the column that holds a row's session name; the window's surface switch lists the
+	// rows by it (ui-shell, 07.12.).
+	BySurface string `json:"bySurface,omitempty"`
 }
 
 // Columns is one column name or a list of them; it is always kept, and passed on, as a list.
@@ -307,6 +310,7 @@ func (p *uiPackage) compositionOptionsProblems(c Composition) []string {
 		column("description", c, true)
 	}
 	column("parent", t.Parent, false)
+	column("bySurface", t.BySurface, false)
 	for _, c := range t.Tooltip {
 		column("tooltip", c, true)
 	}

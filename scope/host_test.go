@@ -16,7 +16,7 @@ func hostFiles(edit map[string]string) map[string]string {
 		"ui/blocks/rows.json":   `{"viewer":"preview","requires":["host@1"]}`,
 		"ui/blocks/status.json": `{"viewer":"preview","optional":["host@1"]}`,
 		"ui/compositions/sessions.json": `{"kind":"view",
-			"options":{"place":"sidebar","tree":{"key":"name","label":"name","description":["state","host","pending"],"tooltip":["dir","owner"],"parent":"surface",
+			"options":{"place":"sidebar","tree":{"key":"name","label":"name","description":["state","host","pending"],"tooltip":["dir","owner"],"parent":"surface","bySurface":"name",
 			  "badge":{"count":"rows","where":{"column":"waitingFor","in":["$me"]}}}},
 			"parts":[{"id":"list","blocks":[{"id":"sessions","use":"rows","source":{"host":"sessions"},
 			  "acts":[{"intent":"host","id":"attach","label":"Attach","kind":"terminal","holes":{"name":"row.name"},
@@ -47,7 +47,7 @@ func TestHost_TheMVPShapesBuildAndCompose(t *testing.T) {
 	}
 	o := c.Root.Options
 	if o == nil || o.Place != "sidebar" || o.Tree == nil || o.Tree.Label != "name" || o.Tree.Badge.Where.In[0] != "$me" ||
-		o.Tree.Key != "name" || strings.Join(o.Tree.Description, ",") != "state,host,pending" {
+		o.Tree.Key != "name" || o.Tree.BySurface != "name" || strings.Join(o.Tree.Description, ",") != "state,host,pending" {
 		t.Fatalf("the composition's options are not passed through: %+v", o)
 	}
 	u := useByKey(c, "list#sessions")
@@ -120,9 +120,10 @@ func TestHost_Refusals(t *testing.T) {
 		{"a row hole on a use without rows", hostFiles(map[string]string{"ui/compositions/status.json": `{"kind":"view","parts":[{"blocks":[{"use":"status","source":{"host":"status"},
 			"acts":[{"intent":"host","id":"x","label":"X","kind":"plain","holes":{"n":"row.name"}}]}]}]}`}), "the use has no rows"},
 		{"place not sidebar", comp(`"place":"sidebar"`, `"place":"panel"`), `place "panel" is not one of sidebar`},
-		{"place without a tree", comp(`,"tree":{"key":"name","label":"name","description":["state","host","pending"],"tooltip":["dir","owner"],"parent":"surface",
+		{"place without a tree", comp(`,"tree":{"key":"name","label":"name","description":["state","host","pending"],"tooltip":["dir","owner"],"parent":"surface","bySurface":"name",
 			  "badge":{"count":"rows","where":{"column":"waitingFor","in":["$me"]}}}`, ``), "place sidebar needs a tree"},
 		{"tree key not a column", comp(`"key":"name"`, `"key":"id"`), `tree key: "id" is not a column`},
+		{"tree bySurface not a column", comp(`"bySurface":"name"`, `"bySurface":"session"`), `tree bySurface: "session" is not a column`},
 		{"tree description column not a column", comp(`["state","host","pending"]`, `["state","where"]`), `tree description: "where" is not a column`},
 		{"tree description neither column nor list", comp(`["state","host","pending"]`, `{"a":1}`), "a column or a list of columns"},
 		{"tree without a place", comp(`"place":"sidebar",`, ``), "a tree without a place"},
