@@ -482,6 +482,24 @@ func TestBuildVerticle_EntryScopes(t *testing.T) {
 	if ui, _ := r.UIEntries(); ui["review"].Scopes == nil || ui["review"].Scopes.Records != "dryrun1.triage" {
 		t.Fatalf("scopes read back: %+v", ui["review"])
 	}
+	if ui, _ := r.UIEntries(); ui["review"].Scopes.Narrow {
+		t.Fatal("an entry that does not say narrow is narrowed")
+	}
+	// The narrowed ask is opt-in, on an entry's scopes and on an area's alike (ui-shell, 07.12.).
+	r, err = buildUI(t, review(`{"records":"dryrun1.triage","reads":["dryrun1"],"narrow":true}`))
+	if err != nil {
+		t.Fatalf("a narrowed review-view must build: %v", err)
+	}
+	if ui, _ := r.UIEntries(); !ui["review"].Scopes.Narrow {
+		t.Fatalf("narrow is not passed on: %+v", ui["review"].Scopes)
+	}
+	r, err = buildUI(t, map[string]string{"ui/area.json": `{"slot":"activity","label":"A","query":"count","area":{"scopes":{"records":"x.y","narrow":true}}}`})
+	if err != nil {
+		t.Fatalf("a narrowed area must build: %v", err)
+	}
+	if ui, _ := r.UIEntries(); !ui["area"].Area.Scopes.Narrow {
+		t.Fatalf("an area's narrow is not passed on: %+v", ui["area"].Area.Scopes)
+	}
 	for _, c := range []struct {
 		name string
 		edit map[string]string
@@ -493,6 +511,7 @@ func TestBuildVerticle_EntryScopes(t *testing.T) {
 		{"a space", review(`{"records":"dry run"}`), "is not a scope label"},
 		{"an empty word", review(`{"records":"dryrun1..triage"}`), "is not a scope label"},
 		{"a bad read", review(`{"records":"dryrun1.triage","reads":["x/y"]}`), `scopes.reads "x/y" is not a scope label`},
+		{"narrow not a bool", review(`{"records":"dryrun1.triage","narrow":"yes"}`), "narrow"},
 		{"the old field", map[string]string{"ui/review.json": `{"slot":"review-view","label":"Review","when":{"kind":"claim","type":"nk:document"},"viewer":"preview","scope":"dryrun1.triage"}`}, `unknown field "scope"`},
 		{"on a home tile", map[string]string{"ui/tile.json": `{"slot":"home-tile","label":"Items","query":"count","scopes":{"records":"x"}}`}, "scopes belong to an activity, review-view or record-view entry"},
 		{"activity with an area and scopes", map[string]string{"ui/area.json": `{"slot":"activity","label":"A","query":"count","scopes":{"records":"x.y"},"area":{"scopes":{"records":"x.y"}}}`}, "says its scopes in area.scopes, once"},
