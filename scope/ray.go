@@ -96,6 +96,11 @@ func (r *Revision) AddRay(ray *ktonpkg.Ray, fetch ktonpkg.Fetch, testData map[st
 	if err != nil {
 		return "", err
 	}
+	for _, st := range ray.Steps {
+		if ps := st.ConditionProblems(); len(ps) > 0 {
+			return "", fmt.Errorf("Step %s: %s", st.ID, strings.Join(ps, "; "))
+		}
+	}
 	desc := rayDescriptor{Format: "kton-ray/1", Order: order}
 	var outputs []foton.FileSpec
 	for _, id := range order {
@@ -115,6 +120,17 @@ func (r *Revision) AddRay(ray *ktonpkg.Ray, fetch ktonpkg.Fetch, testData map[st
 		}
 		if len(s.Verifies) > 0 {
 			stepExtra["verifies"] = append([]string(nil), s.Verifies...)
+		}
+		if len(s.Conditions) > 0 {
+			cs := make([]any, 0, len(s.Conditions))
+			for _, c := range s.Conditions {
+				m := map[string]any{"kind": c.Kind}
+				if c.Ref != "" {
+					m["ref"] = c.Ref
+				}
+				cs = append(cs, m)
+			}
+			stepExtra["conditions"] = cs
 		}
 		if _, err := r.Claim(pid, PartOf, member(RoleStep, stepExtra)); err != nil {
 			return "", err
@@ -312,6 +328,13 @@ func (r *Revision) Ray() (*ktonpkg.Ray, error) {
 			if vs, ok := n["verifies"].([]any); ok {
 				for _, v := range vs {
 					s.Verifies = append(s.Verifies, str(v))
+				}
+			}
+			if cs, ok := n["conditions"].([]any); ok {
+				for _, c := range cs {
+					if m, ok := c.(map[string]any); ok {
+						s.Conditions = append(s.Conditions, core.Condition{Kind: str(m["kind"]), Ref: str(m["ref"])})
+					}
 				}
 			}
 		}
