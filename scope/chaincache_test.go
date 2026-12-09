@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	nregistry "kton.dev/nekton/registry"
 	"kton.dev/plankton/core"
@@ -273,5 +274,35 @@ func TestChainCache_ACoSigningTwinIsSeen(t *testing.T) {
 	s, err := p.Seals()
 	if err != nil || len(s) != 1 || s[0].ID != seal {
 		t.Fatalf("the co-signed seal is not seen: %d %v", len(s), err)
+	}
+}
+
+// A claim's when comes back as signed, from the store and from the cache alike; an entry of an older
+// cache version (without When) is not read.
+func TestChainCache_WhenIsTheSignedTime(t *testing.T) {
+	_, p, r, key := convert(t)
+	p.WithSigner(key, Options{Clock: func() time.Time { return time.Date(2026, 12, 9, 3, 0, 0, 0, time.UTC) }})
+	r.P = p
+	id, err := r.Claim(p.ID, Description, map[string]any{"value": "sealed later"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, layer := range []string{"store", "memory", "file"} {
+		if layer == "file" {
+			forget()
+		}
+		cs, err := r.Claims()
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := cs[len(cs)-1]
+		if last.ID != id || last.When != "2026-12-09T03:00:00Z" {
+			t.Fatalf("%s: when %q of %s, want 2026-12-09T03:00:00Z", layer, last.When, last.ID)
+		}
+		for _, c := range cs {
+			if c.When == "" {
+				t.Fatalf("%s: claim %s has no when", layer, c.ID)
+			}
+		}
 	}
 }

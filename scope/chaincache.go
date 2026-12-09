@@ -44,7 +44,8 @@ import (
 // cannot be read or written is no cache: the chain is read from the store.
 
 // 2: Signer is the smallest package keyid any line of the claim verifies under (F2); key by file.
-const chainCacheVersion = 2
+// 3: ClaimInfo carries When; an entry written before has none.
+const chainCacheVersion = 3
 
 var chainMemo sync.Map // key -> []ClaimInfo
 
