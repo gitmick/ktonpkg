@@ -14,14 +14,14 @@ import (
 // infinite; bayes: an MCMC table with its sd row.
 const foce = `TABLE NO.     1: First Order Conditional Estimation with Interaction: Goal Function=MINIMUM VALUE OF OBJECTIVE FUNCTION: Problem=1 Subproblem=0
  ITERATION    THETA1       OMEGA(1,1)   OMEGA(2,1)   OMEGA(2,2)   SIGMA(1,1)   OBJ
-            0  2.00000E+00  6.00000E-01  1.00000E-02  1.50000E-01  1.00000E-01   -234.362672489410
-  -1000000000  1.50000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1120.26469769760
+            0  2.00000E+00  6.00000E-01  1.00000E-02  1.50000E-01  1.00000E-01   -100.500000000000
+  -1000000000  1.50000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1000.25000000000
   -1000000001  1.00000E-02  1.00000E-03  1.00000E-02  1.00000E-02  1.00000E-03   0.0
 `
 
 const imp = `TABLE NO.     1: Importance Sampling: Goal Function=FINAL VALUE OF OBJECTIVE FUNCTION: Problem=1 Subproblem=0
  ITERATION    THETA1       OMEGA(1,1)   SIGMA(1,1)   OBJ
-            0  2.00000E+00  6.00000E-01  1.00000E-01   -682.314358993542
+            0  2.00000E+00  6.00000E-01  1.00000E-01   -600.000000000000
   -1000000000  1.20000E+00  4.00000E-01  2.00000E-02   1.340780792994260E+154
 `
 
@@ -89,13 +89,13 @@ func TestPrecisionOfXmlCompareXtl(t *testing.T) {
 		row  string
 		pass bool
 	}{
-		{"1.50000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1120.26469769760", true},
+		{"1.50000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1000.25000000000", true},
 		// THETA: 0.2*1.8+0.2 = 0.56 >= 0.3; OMEGA(1,1): 0.3*0.6 = 0.18 >= 0.1; OMEGA(2,1): 0.49 <= 0.5 abs; OBJ +4.9
-		{"1.80000E+00  6.00000E-01  5.00000E-01  1.60000E-01  4.00000E-02   -1115.36469769760", true},
-		{"2.20000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1120.26469769760", false}, // THETA 0.7 > 0.2*2.2+0.2
-		{"1.50000E+00  8.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1120.26469769760", false}, // DIAG 0.3 > 0.3*0.8
-		{"1.50000E+00  5.00000E-01  5.20000E-01  1.60000E-01  4.00000E-02   -1120.26469769760", false}, // OFFDIAG 0.51 > 0.5
-		{"1.50000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1114.26469769760", false}, // OBJ_F 6 > 5
+		{"1.80000E+00  6.00000E-01  5.00000E-01  1.60000E-01  4.00000E-02   -995.350000000000", true},
+		{"2.20000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1000.25000000000", false}, // THETA 0.7 > 0.2*2.2+0.2
+		{"1.50000E+00  8.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1000.25000000000", false}, // DIAG 0.3 > 0.3*0.8
+		{"1.50000E+00  5.00000E-01  5.20000E-01  1.60000E-01  4.00000E-02   -1000.25000000000", false}, // OFFDIAG 0.51 > 0.5
+		{"1.50000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -994.250000000000", false}, // OBJ_F 6 > 5
 	}
 	for _, c := range cases {
 		if got := run(t, s, final(foce, c.row)); (got == ref) != c.pass {
@@ -118,7 +118,7 @@ func TestPrecisionOfXmlCompareXtl(t *testing.T) {
 	if got := run(t, s, final(bayes, "1.20000E+00  4.00000E-01  2.00000E-02   -670.0")); got == bRef {
 		t.Errorf("BAYES 30 outside 2 sd passed")
 	}
-	if got := run(t, s, final(foce, "2.20000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1120.26469769760")); !strings.HasPrefix(got, "agrees with no reference; the input:\nTABLE 1: ") {
+	if got := run(t, s, final(foce, "2.20000E+00  5.00000E-01  1.00000E-02  1.60000E-01  4.00000E-02   -1000.25000000000")); !strings.HasPrefix(got, "agrees with no reference; the input:\nTABLE 1: ") {
 		t.Errorf("a failing input is written in full: %q", got)
 	}
 }

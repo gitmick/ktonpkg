@@ -13,8 +13,8 @@ import (
 
 const sample = `TABLE NO.     1: First Order Conditional Estimation with Interaction: Goal Function=MINIMUM VALUE OF OBJECTIVE FUNCTION: Problem=1 Subproblem=0
  ITERATION    THETA1       SIGMA(1,1)   OMEGA(1,1)   OBJ
-            0  2.00000E+00  6.00000E-01  1.50000E-01   -234.362672489410
-  -1000000000  1.68336E+00  5.44923E-02  1.65242E-01   -1120.26469769760
+            0  2.00000E+00  6.00000E-01  1.50000E-01   -100.500000000000
+  -1000000000  1.70000E+00  5.00000E-02  1.70000E-01   -1000.25000000000
   -1000000001  1.00000E-02  1.00000E-03  1.00000E-02   0.0
 `
 
@@ -40,7 +40,7 @@ func TestCRLFAndLFNormaliseAlike(t *testing.T) {
 	if !bytes.Equal(lf, crlf) {
 		t.Fatalf("LF:\n%q\nCRLF:\n%q", lf, crlf)
 	}
-	if bytes.Contains(lf, []byte("\r")) || !bytes.Contains(lf, []byte("FINAL 1.68e+00 5.45e-02 1.65e-01 -1.12e+03")) {
+	if bytes.Contains(lf, []byte("\r")) || !bytes.Contains(lf, []byte("FINAL 1.70e+00 5.00e-02 1.70e-01 -1.00e+03")) {
 		t.Fatalf("normalised:\n%s", lf)
 	}
 }
