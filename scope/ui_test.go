@@ -529,9 +529,8 @@ func TestBuildVerticle_EntryScopes(t *testing.T) {
 
 // A claim-check entry: a query the shell runs for one claim, bound as $CLAIM, rows with ?problem.
 func TestBuildVerticle_ClaimCheck(t *testing.T) {
-	// $CLAIM is the claim id as a literal "sha256:<hex>"; the query makes the node itself.
-	const q = "SELECT ?claim ?field ?value ?problem ?detail WHERE { BIND($CLAIM AS ?claim) " +
-		"BIND(IRI(CONCAT(\"https://kton.dev/o/\", STRAFTER($CLAIM, \"sha256:\"))) AS ?c) ?c ?p ?value . " +
+	// The shell binds $CLAIM to the claim's IRI, so the query uses it as a node.
+	const q = "SELECT ?claim ?field ?value ?problem ?detail WHERE { BIND($CLAIM AS ?claim) ?claim ?p ?value . " +
 		"BIND(\"x\" AS ?problem) BIND(\"\" AS ?field) BIND(\"\" AS ?detail) }\n"
 	entry := `{"slot":"claim-check","label":"References","when":{"kind":"claim","type":"nk:document"},"query":"problems","inputs":{"CLAIM":"subject.claim"}}`
 	files := func(entry, query string) map[string]string {

@@ -57,9 +57,12 @@ var Slots = []string{"activity", "home-tile", "status-item", "review-view", "rec
 // claim, ?problem a code or a word. It may also give ?detail, ?field, ?value, ?claim and ?template;
 // no row is no problem (ui-shell, 09.12.).
 //
-// $CLAIM is bound as subject.claim is everywhere: the claim's id as a literal, "sha256:<hex>" (type
-// hash, as in Compose), not as a node. A query that matches the claim as a node makes it one, e.g.
-// BIND(IRI(CONCAT("https://kton.dev/o/", STRAFTER($CLAIM, "sha256:"))) AS ?c).
+// For a claim-check the shell binds $CLAIM to the claim's IRI, https://kton.dev/o/<hex>: a node, not
+// a literal, so a query can use it as a subject (ui-shell, 09.12.; a literal would let a check
+// written that way match nothing and show a false "no problems"). A query that needs the
+// "sha256:<hex>" form derives it, e.g. CONCAT("sha256:", STRAFTER(STR($CLAIM), "https://kton.dev/o/")).
+// Rows may give ?claim in either form. This differs from subject.claim in a composition, which
+// Compose binds as a hash literal.
 var ClaimCheckShape = []string{"problem"}
 
 // ShellValues are what a slot entry's inputs may bind from (C2.2, plus subject.iri and subject.claim
