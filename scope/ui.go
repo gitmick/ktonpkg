@@ -51,7 +51,12 @@ func (c Control) EffectiveKind() string {
 
 // Slots are the v1 slots of C2.1.
 var Slots = []string{"activity", "home-tile", "status-item", "review-view", "record-view", "run-action",
-	"finding-source", "material-editor"}
+	"finding-source", "material-editor", "claim-check"}
+
+// ClaimCheckShape is what a claim-check query projects at least: one row per problem with the
+// claim, ?problem a code or a word. It may also give ?detail, ?field, ?value, ?claim and ?template;
+// no row is no problem (ui-shell, 09.12.).
+var ClaimCheckShape = []string{"problem"}
 
 // ShellValues are what a slot entry's inputs may bind from (C2.2, plus subject.iri and subject.claim
 // from the composition rounds F4, F5). Nothing that carries a key or a trust decision.
@@ -985,6 +990,23 @@ func (p *uiPackage) entryProblems(e UIEntry) []string {
 	case "material-editor":
 		if !view {
 			add("slot material-editor needs a viewer or composition")
+		}
+	case "claim-check":
+		// A check query the shell runs for one claim and shows on its page: the query, bound to
+		// that claim as $CLAIM, and nothing to open or sign.
+		if e.Query == "" || e.When == nil || e.When.Kind != "claim" {
+			add("slot claim-check needs a query and when with kind claim")
+		}
+		if view || e.Control != "" || e.Ray != "" {
+			add("slot claim-check shows a query's rows; it names no viewer, composition, control or ray")
+		}
+		if e.Inputs["CLAIM"] != "subject.claim" {
+			add("slot claim-check binds CLAIM to subject.claim")
+		}
+		if q, ok := p.queries[e.Query]; ok {
+			if miss := missingProjection(q, ClaimCheckShape); len(miss) > 0 {
+				add("the query %q does not project ?%s", e.Query, strings.Join(miss, ", ?"))
+			}
 		}
 	}
 	// inputs: a query $VAR or a ray hole, from the shell's closed set.
