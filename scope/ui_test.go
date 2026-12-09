@@ -482,6 +482,24 @@ func TestBuildVerticle_EntryScopes(t *testing.T) {
 	if ui, _ := r.UIEntries(); ui["review"].Scopes == nil || ui["review"].Scopes.Records != "dryrun1.triage" {
 		t.Fatalf("scopes read back: %+v", ui["review"])
 	}
+	if ui, _ := r.UIEntries(); ui["review"].Scopes.Narrow {
+		t.Fatal("an entry that does not say narrow is narrowed")
+	}
+	// The narrowed ask is opt-in, on an entry's scopes and on an area's alike (ui-shell, 07.12.).
+	r, err = buildUI(t, review(`{"records":"dryrun1.triage","reads":["dryrun1"],"narrow":true}`))
+	if err != nil {
+		t.Fatalf("a narrowed review-view must build: %v", err)
+	}
+	if ui, _ := r.UIEntries(); !ui["review"].Scopes.Narrow {
+		t.Fatalf("narrow is not passed on: %+v", ui["review"].Scopes)
+	}
+	r, err = buildUI(t, map[string]string{"ui/area.json": `{"slot":"activity","label":"A","query":"count","area":{"scopes":{"records":"x.y","narrow":true}}}`})
+	if err != nil {
+		t.Fatalf("a narrowed area must build: %v", err)
+	}
+	if ui, _ := r.UIEntries(); !ui["area"].Area.Scopes.Narrow {
+		t.Fatalf("an area's narrow is not passed on: %+v", ui["area"].Area.Scopes)
+	}
 	for _, c := range []struct {
 		name string
 		edit map[string]string
@@ -493,6 +511,7 @@ func TestBuildVerticle_EntryScopes(t *testing.T) {
 		{"a space", review(`{"records":"dry run"}`), "is not a scope label"},
 		{"an empty word", review(`{"records":"dryrun1..triage"}`), "is not a scope label"},
 		{"a bad read", review(`{"records":"dryrun1.triage","reads":["x/y"]}`), `scopes.reads "x/y" is not a scope label`},
+		{"narrow not a bool", review(`{"records":"dryrun1.triage","narrow":"yes"}`), "narrow"},
 		{"the old field", map[string]string{"ui/review.json": `{"slot":"review-view","label":"Review","when":{"kind":"claim","type":"nk:document"},"viewer":"preview","scope":"dryrun1.triage"}`}, `unknown field "scope"`},
 		{"on a home tile", map[string]string{"ui/tile.json": `{"slot":"home-tile","label":"Items","query":"count","scopes":{"records":"x"}}`}, "scopes belong to an activity, review-view or record-view entry"},
 		{"activity with an area and scopes", map[string]string{"ui/area.json": `{"slot":"activity","label":"A","query":"count","scopes":{"records":"x.y"},"area":{"scopes":{"records":"x.y"}}}`}, "says its scopes in area.scopes, once"},
@@ -503,6 +522,44 @@ func TestBuildVerticle_EntryScopes(t *testing.T) {
 			_, err := buildUI(t, c.edit)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("want a refusal with %q, got %v", c.want, err)
+			}
+		})
+	}
+}
+
+// A claim-check entry: a query the shell runs for one claim, bound as $CLAIM, rows with ?problem.
+func TestBuildVerticle_ClaimCheck(t *testing.T) {
+	// The shell binds $CLAIM to the claim's IRI, so the query uses it as a node.
+	const q = "SELECT ?claim ?field ?value ?problem ?detail WHERE { BIND($CLAIM AS ?claim) ?claim ?p ?value . " +
+		"BIND(\"x\" AS ?problem) BIND(\"\" AS ?field) BIND(\"\" AS ?detail) }\n"
+	entry := `{"slot":"claim-check","label":"References","when":{"kind":"claim","type":"nk:document"},"query":"problems","inputs":{"CLAIM":"subject.claim"}}`
+	files := func(entry, query string) map[string]string {
+		return map[string]string{"queries/problems.rq": query, "ui/check.json": entry}
+	}
+	r, err := buildUI(t, files(entry, q))
+	if err != nil {
+		t.Fatalf("a claim-check entry must build: %v", err)
+	}
+	if ui, _ := r.UIEntries(); ui["check"].Slot != "claim-check" || ui["check"].Inputs["CLAIM"] != "subject.claim" {
+		t.Fatalf("read back: %+v", ui["check"])
+	}
+	if _, err := buildUI(t, files(strings.Replace(entry, `,"type":"nk:document"`, ``, 1), q)); err != nil {
+		t.Fatalf("a claim-check for every claim (no type) must build: %v", err)
+	}
+	for _, c := range []struct{ name, entry, query, want string }{
+		{"no query", strings.Replace(entry, `"query":"problems",`, ``, 1), q, "needs a query and when with kind claim"},
+		{"no when", strings.Replace(entry, `"when":{"kind":"claim","type":"nk:document"},`, ``, 1), q, "needs a query and when with kind claim"},
+		{"when not a claim", strings.Replace(entry, `"kind":"claim","type":"nk:document"`, `"kind":"scope"`, 1), q, "needs a query and when with kind claim"},
+		{"a viewer", strings.Replace(entry, `"query"`, `"viewer":"preview","query"`, 1), q, "names no viewer, composition, control or ray"},
+		{"a control", strings.Replace(entry, `"query"`, `"control":"confirm","query"`, 1), q, "names no viewer, composition, control or ray"},
+		{"CLAIM from another value", strings.Replace(entry, `"subject.claim"`, `"subject.iri"`, 1), q, "binds CLAIM to subject.claim"},
+		{"no ?problem", entry, strings.Replace(q, "?problem ?detail WHERE", "?detail WHERE", 1), "does not project ?problem"},
+		{"the query without $CLAIM", entry, "SELECT ?problem WHERE { ?s ?p ?problem }\n", "input CLAIM is neither a $VAR of the query"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := buildUI(t, files(c.entry, c.query))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want %q, got %v", c.want, err)
 			}
 		})
 	}

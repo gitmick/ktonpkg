@@ -52,6 +52,9 @@ func (p *Package) Install(label, planktonDir, nektonDir string) (*Installation, 
 		}
 		in.Fotons++
 	}
+	if err := p.flush(); err != nil {
+		return nil, err
+	}
 	nsrc, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
 	if err != nil {
 		return nil, err

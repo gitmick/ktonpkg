@@ -41,6 +41,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -89,6 +90,7 @@ type Package struct {
 
 	key   ed25519.PrivateKey // nur zum Schreiben
 	clock func() time.Time
+	batch *claimBatch // claims signed and not yet written (batch.go)
 }
 
 // Options steuert das Anlegen.
@@ -181,6 +183,9 @@ func (p *Package) NewRevision(label string) (*Revision, error) {
 
 // Revisions listet die Revisionen, nach Bezeichnung.
 func (p *Package) Revisions() ([]*Revision, error) {
+	if err := p.flush(); err != nil {
+		return nil, err
+	}
 	seeds, err := readSeeds(p.Dir)
 	if err != nil {
 		return nil, err
@@ -229,18 +234,41 @@ func (r *Revision) Claim(subject, predicate string, object map[string]any) (stri
 
 // Seal trägt den Kopf der Revision in die Kette des Pakets ein. Zwischensiegel sind erlaubt; was
 // ein Siegel bedeutet, sagt das Profil der Paketart, nicht das Format.
+//
+// A head is sealed once: when a seal of this revision already names the current head, Seal writes
+// nothing and returns that seal's id with an *AlreadySealedError. Two seals at one head attest the
+// same state and only leave a consumer asking which one counts (qm-oversight RR-F3: scope tool seals
+// itself, and a later scope seal added a second seal at the same head).
 func (r *Revision) Seal() (string, error) {
 	head, err := r.P.head(r.ID)
 	if err != nil {
 		return "", err
 	}
+	seals, err := r.P.Seals()
+	if err != nil {
+		return "", err
+	}
+	for _, s := range seals {
+		if s.Subject == r.ID && str(s.Object["hash"]) == head {
+			return s.ID, &AlreadySealedError{Revision: r.Label, Seal: s.ID, Head: head}
+		}
+	}
 	return r.P.claim(r.P.ID, r.ID, SealPredicate, map[string]any{"hash": head})
+}
+
+// AlreadySealedError says the revision's current head is sealed already, and by which seal.
+type AlreadySealedError struct {
+	Revision, Seal, Head string
+}
+
+func (e *AlreadySealedError) Error() string {
+	return fmt.Sprintf("revision %s is sealed at its head %s already (seal %s); nothing written", e.Revision, short(e.Head), e.Seal)
 }
 
 // Claims listet die Claims einer Revision in Kettenreihenfolge.
 func (r *Revision) Claims() ([]ClaimInfo, error) { return r.P.chain(r.ID) }
 
-// Seals listet die Siegel des Pakets, in Kettenreihenfolge.
+// Seals listet die verifizierten Siegel des Pakets, in Kettenreihenfolge.
 func (p *Package) Seals() ([]ClaimInfo, error) {
 	cs, err := p.chain(p.ID)
 	if err != nil {
@@ -248,11 +276,24 @@ func (p *Package) Seals() ([]ClaimInfo, error) {
 	}
 	var out []ClaimInfo
 	for _, c := range cs {
-		if c.Predicate == SealPredicate {
+		// Only seals a key in keys/ verifies: an unverified one must neither block the package's own
+		// seal nor be returned as the revision's seal (kton-review F1 on #10/#11).
+		if c.Predicate == SealPredicate && c.Signer != "" {
 			out = append(out, c)
 		}
 	}
 	return out, nil
+}
+
+// sealOnce is Seal for a builder: a head that is sealed already is the wanted state, not an error.
+// Only `scope seal` reports it (kton-review F2).
+func sealOnce(r *Revision) error {
+	_, err := r.Seal()
+	var already *AlreadySealedError
+	if errors.As(err, &already) {
+		return nil
+	}
+	return err
 }
 
 // ClaimInfo ist ein gelesener Claim.
@@ -266,6 +307,9 @@ type ClaimInfo struct {
 	// verifies; empty when none does. Not the keyid the envelope declares: that one the signature
 	// does not cover (kton-review K1).
 	Signer string
+	// When is the claim's when as signed (RFC 3339), for display: it says when the signer says it
+	// signed, not an order (the chain gives the order).
+	When string
 }
 
 // --- Bytes -----------------------------------------------------------------------------------------
@@ -371,20 +415,31 @@ func (p *Package) claim(scope, subject, predicate string, object map[string]any)
 	} else {
 		spec.Subject = []nclaim.SubjectSpec{{URI: subject}}
 	}
-	return p.addClaim(spec)
+	id, err := p.addClaim(spec)
+	if err == nil && p.batch != nil {
+		p.batch.heads[scope] = id
+		p.batch.dirty[scope] = true
+	}
+	return id, err
 }
 
+// addClaim signs spec and writes it, or in a batch queues it (batch.go).
 func (p *Package) addClaim(spec nclaim.Spec) (string, error) {
 	env, id, err := nclaim.SignWith(spec, p.key)
 	if err != nil {
 		return "", err
 	}
-	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
-	if err != nil {
-		return "", err
+	if p.batch != nil {
+		p.batch.envs = append(p.batch.envs, env)
+		p.batch.ids = append(p.batch.ids, id)
+		return id, nil
 	}
-	if _, _, err := reg.Add(env); err != nil {
-		return "", fmt.Errorf("the nekton registry refused %s: %w", id, err)
+	dir := filepath.Join(p.Dir, NektonDir)
+	if oneByOne {
+		return id, addOne(dir, env, id)
+	}
+	if err := addAll(dir, []core.Envelope{env}, []string{id}); err != nil {
+		return "", err
 	}
 	return id, nil
 }
@@ -401,13 +456,24 @@ func (p *Package) AddFoton(env core.Envelope) (string, error) {
 
 // head ist der Kopf eines Scopes; bei einem frischen Scope der Seed selbst.
 func (p *Package) head(scope string) (string, error) {
-	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
+	if p.batch != nil {
+		if h, ok := p.batch.heads[scope]; ok {
+			return h, nil // the claim signed last into this scope, written or not
+		}
+	}
+	if err := p.flush(); err != nil {
+		return "", err
+	}
+	sh, err := nregistry.ScopeHeads(scope, filepath.Join(p.Dir, NektonDir))
 	if err != nil {
 		return "", err
 	}
-	heads, _, ok := reg.Heads(scope)
-	if !ok {
+	heads := sh.Heads
+	if !sh.Known {
 		return "", fmt.Errorf("no scope %s in the package", scope)
+	}
+	if sh.Unreadable > 0 || sh.Unresolved > 0 {
+		return "", fmt.Errorf("scope %s: %d unreadable lines, %d unresolved claims: its head is not certain", scope, sh.Unreadable, sh.Unresolved)
 	}
 	if len(heads) != 1 {
 		return "", fmt.Errorf("scope %s has %d heads; a revision is written in one line", scope, len(heads))
@@ -417,11 +483,43 @@ func (p *Package) head(scope string) (string, error) {
 
 // chain liest die Claims eines Scopes in Kettenreihenfolge (vom Seed zum Kopf).
 func (p *Package) chain(scope string) ([]ClaimInfo, error) {
+	if err := p.flush(); err != nil {
+		return nil, err
+	}
+	keys, _ := p.keys() // no keys/: no claim has a verified signer
+	// The verified chain is cached by the bytes of the scope's file (chaincache.go).
+	file, fileOK := scopeFileDigest(filepath.Join(p.Dir, NektonDir), scope)
+	key := chainKey{Scope: scope, File: file, Keys: keysPrint(keys)}
+	if fileOK {
+		if cs, ok := loadChain(key); ok {
+			chainCacheHits.Add(1)
+			return cs, nil
+		}
+	}
+	out, err := p.readChain(scope, keys)
+	if err != nil || !fileOK {
+		return out, err
+	}
+	// Cached only when the scope is one chain over a whole file, and the file did not change while
+	// the chain was read (a writer in between would leave the old chain under the new bytes).
+	sh, err := nregistry.ScopeHeads(scope, filepath.Join(p.Dir, NektonDir))
+	if after, ok := scopeFileDigest(filepath.Join(p.Dir, NektonDir), scope); err == nil && ok && after == file &&
+		len(sh.Heads) == 1 && sh.Unresolved == 0 && sh.Unreadable == 0 && len(out) == sh.ChainLen {
+		storeChain(key, sh.Heads[0], out)
+	}
+	return out, nil
+}
+
+// readChain reads a scope's chain from the whole store. A claim's Signer is the smallest keyid of a
+// key in keys under which ANY stored line of that claim verifies: a twin (the same payload under
+// another signature) neither takes a package signature away nor depends on line order (kton-review
+// F2 on #13).
+func (p *Package) readChain(scope string, keys []ed25519.PublicKey) ([]ClaimInfo, error) {
 	reg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
 	if err != nil {
 		return nil, err
 	}
-	keys, _ := p.keys() // no keys/: no claim has a verified signer
+	signer := map[string]string{} // claim id -> smallest verifying package keyid
 	byPrev := map[string]ClaimInfo{}
 	for _, rec := range reg.Records(0) {
 		st, _, err := nclaim.ParseEnvelope(rec.Envelope)
@@ -432,7 +530,7 @@ func (p *Package) chain(scope string) ([]ClaimInfo, error) {
 		if err != nil || pr.Scope != scope {
 			continue
 		}
-		ci := ClaimInfo{ID: rec.ClaimID, Predicate: pr.Predicate.Key(), Prev: pr.Prev}
+		ci := ClaimInfo{ID: rec.ClaimID, Predicate: pr.Predicate.Key(), Prev: pr.Prev, When: pr.When}
 		if len(st.Subject) > 0 {
 			ci.Subject = st.Subject[0].Key()
 		}
@@ -442,7 +540,11 @@ func (p *Package) chain(scope string) ([]ClaimInfo, error) {
 		if json.Unmarshal(st.Predicate, &body) == nil {
 			ci.Object = body.Object
 		}
-		ci.Signer = core.VerifiedSignerKeyID(rec.Envelope, keys)
+		for i, ok := range core.VerifiedKeys(rec.Envelope, keys) {
+			if id := core.KeyIDHex(keys[i]); ok && (signer[ci.ID] == "" || id < signer[ci.ID]) {
+				signer[ci.ID] = id
+			}
+		}
 		byPrev[pr.Prev] = ci
 	}
 	var out []ClaimInfo
@@ -451,6 +553,7 @@ func (p *Package) chain(scope string) ([]ClaimInfo, error) {
 		if !ok {
 			break
 		}
+		ci.Signer = signer[ci.ID]
 		out = append(out, ci)
 		cur = ci.ID
 	}

@@ -34,6 +34,9 @@ func (p *Package) Verify() []string {
 	if err != nil {
 		return []string{err.Error()}
 	}
+	if err := p.flush(); err != nil {
+		return []string{err.Error()}
+	}
 	nreg, err := nregistry.Open(filepath.Join(p.Dir, NektonDir))
 	if err != nil {
 		return []string{err.Error()}

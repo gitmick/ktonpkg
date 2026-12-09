@@ -51,7 +51,19 @@ func (c Control) EffectiveKind() string {
 
 // Slots are the v1 slots of C2.1.
 var Slots = []string{"activity", "home-tile", "status-item", "review-view", "record-view", "run-action",
-	"finding-source", "material-editor"}
+	"finding-source", "material-editor", "claim-check"}
+
+// ClaimCheckShape is what a claim-check query projects at least: one row per problem with the
+// claim, ?problem a code or a word. It may also give ?detail, ?field, ?value, ?claim and ?template;
+// no row is no problem (ui-shell, 09.12.).
+//
+// For a claim-check the shell binds $CLAIM to the claim's IRI, https://kton.dev/o/<hex>: a node, not
+// a literal, so a query can use it as a subject (ui-shell, 09.12.; a literal would let a check
+// written that way match nothing and show a false "no problems"). A query that needs the
+// "sha256:<hex>" form derives it, e.g. CONCAT("sha256:", STRAFTER(STR($CLAIM), "https://kton.dev/o/")).
+// Rows may give ?claim in either form. This differs from subject.claim in a composition, which
+// Compose binds as a hash literal.
+var ClaimCheckShape = []string{"problem"}
 
 // ShellValues are what a slot entry's inputs may bind from (C2.2, plus subject.iri and subject.claim
 // from the composition rounds F4, F5). Nothing that carries a key or a trust decision.
@@ -65,12 +77,13 @@ var compositionValues = append(append([]string(nil), ShellValues...),
 
 // Capabilities a block may name. The acts never hide a block, so they may only be optional.
 var (
-	DataCapabilities = []string{"query@1", "product@1", "graph@1", "content@1", "open@1"}
+	DataCapabilities = []string{"query@1", "product@1", "graph@1", "content@1", "open@1", "host@1"}
 	ActCapabilities  = []string{"run@1", "record@1", "sign@1", "communication@1"}
 )
 
-// actIntents sign or write. They are never wirable (round 5b (c)).
-var actIntents = []string{"sign", "record", "run", "post"}
+// actIntents sign, write or run something. They are never wirable (round 5b (c)); host acts run what
+// the window maps (host.go).
+var actIntents = []string{"sign", "record", "run", "post", "host"}
 
 // reserved names a var or param may not take.
 var reserved = []string{"subject", "part", "row", "identity", "composition", "var"}
@@ -128,9 +141,16 @@ type Area struct {
 
 // AreaScopes are the scope names an area writes records to and reads from; the shell and backend
 // resolve them.
+//
+// Narrow opts the entry in to the narrowed ask (kton-cockpit #386, SPEC §12.5): the host asks the
+// entry's queries over records and reads only (plus unscoped claims and the reader graph), and a
+// change outside them does not re-ask it. Without it the ask is wide, as before. ktonpkg admits it
+// and passes it on; what it means is the host's. It is about which graphs are asked, not the layout
+// width switch (Layout.Narrow).
 type AreaScopes struct {
 	Records string   `json:"records"`
 	Reads   []string `json:"reads,omitempty"`
+	Narrow  bool     `json:"narrow,omitempty"`
 }
 
 // Findings names another package by name, and rule ids (the ?rule of the one finding shape, as in a
@@ -155,18 +175,19 @@ type Block struct {
 
 // Composition is a block made of blocks.
 type Composition struct {
-	Composition string             `json:"composition,omitempty"` // if given, the file's name
-	Kind        string             `json:"kind"`
-	Class       string             `json:"class,omitempty"`
-	Subject     *When              `json:"subject,omitempty"`
-	Inputs      []string           `json:"inputs,omitempty"`
-	Params      []string           `json:"params,omitempty"`
-	Vars        map[string]VarDecl `json:"vars,omitempty"`
-	Parts       []Part             `json:"parts"`
-	EachPart    []Use              `json:"eachPart,omitempty"`
-	Emits       map[string]string  `json:"emits,omitempty"` // event -> own var
-	Render      *RenderRef         `json:"render,omitempty"`
-	Layout      *Layout            `json:"layout,omitempty"`
+	Composition string              `json:"composition,omitempty"` // if given, the file's name
+	Kind        string              `json:"kind"`
+	Class       string              `json:"class,omitempty"`
+	Subject     *When               `json:"subject,omitempty"`
+	Inputs      []string            `json:"inputs,omitempty"`
+	Params      []string            `json:"params,omitempty"`
+	Vars        map[string]VarDecl  `json:"vars,omitempty"`
+	Parts       []Part              `json:"parts"`
+	EachPart    []Use               `json:"eachPart,omitempty"`
+	Emits       map[string]string   `json:"emits,omitempty"` // event -> own var
+	Render      *RenderRef          `json:"render,omitempty"`
+	Layout      *Layout             `json:"layout,omitempty"`
+	Options     *CompositionOptions `json:"options,omitempty"` // place and tree (host.go)
 }
 
 // VarDecl is a composition variable.
@@ -204,6 +225,7 @@ type Use struct {
 	ID     string            `json:"id,omitempty"`
 	Use    json.RawMessage   `json:"use"`
 	Query  json.RawMessage   `json:"query,omitempty"`
+	Source *UseSource        `json:"source,omitempty"` // a host source instead of a query (host.go)
 	Params map[string]string `json:"params,omitempty"`
 	// Optional are $VARs of the query that may stay unbound: never bound when not in params, or
 	// unbound while their source has no value (a var not yet picked). Unbound, the $VAR is not
@@ -363,7 +385,8 @@ type Refine struct {
 	Default json.RawMessage   `json:"default,omitempty"`
 }
 
-// Act is an act a use offers: sign or record through a control, run through the ray.
+// Act is an act a use offers: sign or record through a control, run through the ray, or a host act
+// the window maps (host.go).
 type Act struct {
 	Intent  string            `json:"intent"`
 	Label   string            `json:"label,omitempty"`
@@ -371,6 +394,13 @@ type Act struct {
 	From    *PackagePin       `json:"from,omitempty"` // the control is another package's, in this sealed revision
 	Ray     string            `json:"ray,omitempty"`
 	Fields  map[string]string `json:"fields,omitempty"`
+	// A host act (host.go): its id in the package, the kind of run, its holes (row.<column> or a
+	// literal), whether it needs a second click, and the rows it is offered on.
+	ID      string            `json:"id,omitempty"`
+	Kind    string            `json:"kind,omitempty"`
+	Holes   map[string]string `json:"holes,omitempty"`
+	Confirm bool              `json:"confirm,omitempty"`
+	When    *HostWhen         `json:"when,omitempty"`
 }
 
 // Ref is a name, here or in another package, or in an input of the composition.
@@ -578,6 +608,8 @@ type uiPackage struct {
 	content      map[string][]byte
 	ray          *ktonpkg.Ray
 	prefixes     map[string]string
+	hostSources  map[string]HostSource
+	hostActs     map[string]Act // host acts by id, as first declared
 }
 
 // uiProblems checks the ui part. Called by VerticleProblems.
@@ -600,8 +632,17 @@ func (r *Revision) uiProblems(qs, ts map[string][]byte, cs map[string]Control, v
 	if err != nil {
 		return []string{err.Error()}
 	}
+	hosts, err := r.HostSources()
+	if err != nil {
+		return []string{err.Error()}
+	}
 	p := &uiPackage{name: r.P.Name, queries: qs, templates: ts, controls: cs, viewers: vs, blocks: bs, compositions: comps,
-		content: content, ray: ray, prefixes: map[string]string{}}
+		content: content, ray: ray, prefixes: map[string]string{}, hostSources: hosts, hostActs: map[string]Act{}}
+	for _, n := range sortedKeys(hosts) {
+		for _, m := range hostSourceProblems(n, hosts[n]) {
+			add("host source %q: %s", n, m)
+		}
+	}
 	if a, err := r.Aliases(); err == nil && a != nil {
 		var al struct {
 			Prefixes map[string]string `json:"prefixes"`
@@ -957,6 +998,23 @@ func (p *uiPackage) entryProblems(e UIEntry) []string {
 		if !view {
 			add("slot material-editor needs a viewer or composition")
 		}
+	case "claim-check":
+		// A check query the shell runs for one claim and shows on its page: the query, bound to
+		// that claim as $CLAIM, and nothing to open or sign.
+		if e.Query == "" || e.When == nil || e.When.Kind != "claim" {
+			add("slot claim-check needs a query and when with kind claim")
+		}
+		if view || e.Control != "" || e.Ray != "" {
+			add("slot claim-check shows a query's rows; it names no viewer, composition, control or ray")
+		}
+		if e.Inputs["CLAIM"] != "subject.claim" {
+			add("slot claim-check binds CLAIM to subject.claim")
+		}
+		if q, ok := p.queries[e.Query]; ok {
+			if miss := missingProjection(q, ClaimCheckShape); len(miss) > 0 {
+				add("the query %q does not project ?%s", e.Query, strings.Join(miss, ", ?"))
+			}
+		}
 	}
 	// inputs: a query $VAR or a ray hole, from the shell's closed set.
 	var qvars []string
@@ -1261,6 +1319,7 @@ func (p *uiPackage) compositionProblems(name string, c Composition) []string {
 			add("the input %q is placed %d times; one placeholder per input", in, placeholders[in])
 		}
 	}
+	out = append(out, p.compositionOptionsProblems(c)...)
 	useIDs := map[string]bool{}
 	for i, u := range c.EachPart {
 		out = append(out, prefix(fmt.Sprintf("eachPart[%d]: ", i), p.useProblems(x, u, useIDs))...)
@@ -1570,7 +1629,15 @@ func (p *uiPackage) useProblems(x *compCtx, u Use, ids map[string]bool) []string
 			add("scope is empty")
 		}
 	}
+	out = append(out, p.useSourceProblems(u, block)...)
 	for i, a := range u.Acts {
+		if a.Intent == "host" {
+			out = append(out, prefix(fmt.Sprintf("act %d: ", i+1), p.hostActProblems(a, u))...)
+			continue
+		}
+		if a.ID != "" || a.Kind != "" || len(a.Holes) > 0 || a.Confirm || a.When != nil {
+			out = append(out, fmt.Sprintf("act %d: id, kind, holes, confirm and when are a host act's", i+1))
+		}
 		out = append(out, prefix(fmt.Sprintf("act %d: ", i+1), p.actProblems(&inner, a))...)
 	}
 	return out
@@ -1618,7 +1685,7 @@ func (p *uiPackage) actProblems(x *compCtx, a Act) []string {
 			fields = append(fields, h.Name)
 		}
 	default:
-		add("intent %q is not sign, record or run", a.Intent)
+		add("intent %q is not sign, record, run or host", a.Intent)
 	}
 	for _, k := range sortedKeys(a.Fields) {
 		if _, msg := x.sourceType(a.Fields[k]); msg != "" {

@@ -4,6 +4,9 @@
 //	scope inspect <paket>                                                  Paket, Revisionen, Siegel, Prüfbefund
 //	scope view <paket> <revision>                                          lesbare Ansicht nach files/<revision>/
 //	scope seal <paket> <revision> --key <schlüssel>                        den Kopf der Revision versiegeln
+//	                                                                       (ein schon versiegelter Kopf: exit 1)
+//	scope invocation <paket> <revision> [member] [--not-latest]            wie jedes Mitglied läuft (JSON),
+//	                                                                       nur die zuletzt versiegelte Revision
 //	scope add-run <paket> <revision> <foton-id> --registry <plankton-dir> --root <dir>
 //	              --pub <schlüssel.pub> --kind reference|render [--step <step>] --key <schlüssel>
 //	                                                                       einen Lauf samt Ausgaben aufnehmen
@@ -25,6 +28,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,7 +43,7 @@ import (
 
 func main() {
 	if len(os.Args) < 3 {
-		fail("usage: scope from-bundle|inspect|view|seal|add-run|install|migrate|templates|verticle|tool|coverage|spectrum-check|union|convert …")
+		fail("usage: scope from-bundle|inspect|view|seal|invocation|add-run|install|migrate|templates|verticle|tool|coverage|spectrum-check|union|convert …")
 	}
 	args, keyPath := flag(os.Args[2:], "--key")
 	args, onlyMeasured := boolFlag(args, "--only-measured")
@@ -102,8 +106,60 @@ func main() {
 		r, err := p.Revision(args[1])
 		check(err)
 		id, err := r.Seal()
+		var already *scope.AlreadySealedError
+		if errors.As(err, &already) {
+			emit(map[string]any{"seal": id, "problems": []string{err.Error()}})
+			os.Exit(1)
+		}
 		check(err)
 		emit(map[string]any{"seal": id, "problems": p.Verify()})
+	case "invocation":
+		args, notLatest := boolFlag(args, "--not-latest")
+		if len(args) != 2 && len(args) != 3 {
+			fail("scope invocation <paket> <revision> [member] [--not-latest]")
+		}
+		p, err := scope.Open(args[0])
+		check(err)
+		out := map[string]any{"package": p.ID, "name": p.Name, "label": args[1]}
+		refuse := func(err error) {
+			out["problems"] = []string{err.Error()}
+			emit(out)
+			os.Exit(1)
+		}
+		r, seal, seals, err := p.SealedRevision(args[1], notLatest)
+		if err != nil {
+			refuse(err)
+		}
+		out["revision"], out["seal"] = r.ID, seal.ID
+		var all []string
+		for _, s := range seals {
+			all = append(all, s.ID)
+		}
+		out["seals"] = all
+		if id, err := r.RayID(); err == nil {
+			out["ray"] = id
+		}
+		invs, norm, err := r.Invocations()
+		if err != nil {
+			refuse(err)
+		}
+		if len(args) == 3 {
+			var one []scope.StepInvocation
+			for _, inv := range invs {
+				if inv.Name == args[2] {
+					one = append(one, inv)
+				}
+			}
+			if len(one) == 0 {
+				refuse(fmt.Errorf("no member or counter %q in %s", args[2], r.Label))
+			}
+			invs = one
+		}
+		out["members"], out["normalizer"], out["problems"] = invs, norm, p.Verify()
+		emit(out)
+		if len(p.Verify()) > 0 {
+			os.Exit(1)
+		}
 	case "add-run":
 		args, regDir := flag(args, "--registry")
 		args, root := flag(args, "--root")
@@ -258,17 +314,28 @@ func main() {
 	case "spectrum-check":
 		args, regDir := flag(args, "--registry")
 		args, cands := multiFlag(args, "--candidate")
+		args, trustDir := flag(args, "--trust-keys")
 		if len(args) < 1 || len(args) > 2 || regDir == "" {
-			fail("scope spectrum-check <package> [<revision>] --registry <dir> --candidate <member>=<hash>...")
+			fail("scope spectrum-check <package> [<revision>] --registry <dir> --candidate <member>=<hash>... [--trust-keys <dir of *.pub>]")
 		}
 		r := revisionArg(args)
 		// The candidates' registry and the package's own, read together: the reference runs travel in
 		// the package, and the caller's registry is not written to.
 		reg, err := pregistry.OpenUnion(regDir, filepath.Join(r.P.Dir, scope.PlanktonDir))
 		check(err)
-		res, err := r.SpectrumCheck(reg, pairs(cands))
+		if trustDir == "" {
+			res, err := r.SpectrumCheck(reg, pairs(cands))
+			check(err)
+			emit(map[string]any{"outcome": res.Outcome(), "result": res,
+				"signers": map[string]any{"checked": false, "note": "any signer counts; --trust-keys <dir> counts only records a trusted key signed"}})
+			break
+		}
+		keys, err := scope.KeysIn(trustDir)
 		check(err)
-		emit(map[string]any{"outcome": res.Outcome(), "result": res})
+		res, rep, err := r.SpectrumCheckTrusted(reg, keys, pairs(cands))
+		check(err)
+		emit(map[string]any{"outcome": res.Outcome(), "result": res,
+			"signers": map[string]any{"checked": true, "keys": rep.Keys, "kept": rep.Kept, "dropped": rep.Dropped, "members": rep.Members}})
 	case "union":
 		args, namesPath := flag(args, "--names")
 		if len(args) < 2 {

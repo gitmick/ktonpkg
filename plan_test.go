@@ -1,9 +1,12 @@
 package ktonpkg
 
 import (
+	"encoding/json"
 	"path"
 	"strings"
 	"testing"
+
+	"kton.dev/plankton/core"
 )
 
 const testImage = "oci://docker.io/pandoc/core@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -114,5 +117,65 @@ func TestPlan_AnOpenHoleHasAnEmptyFrom(t *testing.T) {
 		if strings.HasPrefix(st.To, path.Join("work", "render", "resources")) && st.From != "" {
 			t.Fatalf("an open hole must have an empty From, got %q", st.From)
 		}
+	}
+}
+
+// Declared conditions change the record, not the computation: the step's potential and the ray's id
+// stay what they were without them (qualification, kton-cockpit #321).
+func TestIdentity_ConditionsAreNotPartOfTheStep(t *testing.T) {
+	cmd := &Command{Args: "<command-file>"}
+	without := renderBundle(t, Protocol{Image: testImage, Command: cmd}, nil)
+	with := renderBundle(t, Protocol{Image: testImage, Command: cmd}, nil)
+	with.Ray.Steps[0].Conditions = []core.Condition{{Kind: "host", Ref: "vm-1/abc"}, {Kind: "session", Ref: "qt-e2e-1"}}
+	a, _ := without.Ray.FotonID("render", nil, nil)
+	b, _ := with.Ray.FotonID("render", nil, nil)
+	ra, _ := without.Ray.ID()
+	rb, _ := with.Ray.ID()
+	if a != b || ra != rb {
+		t.Fatalf("conditions moved the identity: step %s/%s, ray %s/%s", a, b, ra, rb)
+	}
+	if p := with.Verify(); len(p) > 0 {
+		t.Fatalf("well-formed conditions refused: %v", p)
+	}
+}
+
+func TestStep_ConditionProblems(t *testing.T) {
+	type C = core.Condition
+	for _, c := range []struct {
+		conds []C
+		want  string
+	}{
+		{[]C{{Kind: "host"}}, ""},
+		{[]C{{Kind: "host", Ref: "vm-1/abc"}, {Kind: "session", Ref: "qt-e2e-1"}, {Kind: "host", Ref: "vm-2"}}, ""},
+		{[]C{{Ref: "vm-1"}}, "has no kind"},
+		{[]C{{Kind: " host"}}, "blanks around"},
+		{[]C{{Kind: "host", Ref: "x "}}, "blanks around"},
+		{[]C{{Kind: "host", Ref: "x"}, {Kind: "host", Ref: "x"}}, "comes twice"},
+	} {
+		got := strings.Join(Step{ID: "s", Conditions: c.conds}.ConditionProblems(), "; ")
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%+v: got %q, want %q", c.conds, got, c.want)
+		}
+	}
+}
+
+// The JSON shape is the kernel's and the cockpit's: a list of {kind, ref?}; anything else in a
+// condition is refused by a strict decode, as scope verticle decodes ray.json.
+func TestStep_ConditionsJSON(t *testing.T) {
+	dec := func(s string) (Step, error) {
+		var st Step
+		d := json.NewDecoder(strings.NewReader(s))
+		d.DisallowUnknownFields()
+		return st, d.Decode(&st)
+	}
+	st, err := dec(`{"id":"run-members","protocol":{},"inputs":[],"conditions":[{"kind":"host","ref":"uuid/sha"},{"kind":"session","ref":"qt-e2e-1"}]}`)
+	if err != nil || len(st.Conditions) != 2 || st.Conditions[0] != (core.Condition{Kind: "host", Ref: "uuid/sha"}) {
+		t.Fatalf("decode: %+v %v", st.Conditions, err)
+	}
+	if _, err := dec(`{"id":"s","protocol":{},"inputs":[],"conditions":[{"kind":"host","value":"x"}]}`); err == nil {
+		t.Fatal("a condition with an unknown field was decoded")
+	}
+	if _, err := dec(`{"id":"s","protocol":{},"inputs":[],"conditions":["host=x"]}`); err == nil {
+		t.Fatal("a condition as a string was decoded")
 	}
 }

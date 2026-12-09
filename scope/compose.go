@@ -91,6 +91,7 @@ type ComposedComposition struct {
 	Hash    string                     `json:"hash"`
 	Kind    string                     `json:"kind"`
 	Vars    map[string]json.RawMessage `json:"vars,omitempty"` // the values in use
+	Options *CompositionOptions        `json:"options,omitempty"`
 }
 
 // Section is one part in reading order. Level is its depth, counting unnamed parts.
@@ -123,6 +124,7 @@ type ComposedUse struct {
 	Caption  string                     `json:"caption,omitempty"`
 	Content  *ContentRef                `json:"content,omitempty"`
 	Query    *QueryRef                  `json:"query,omitempty"`
+	Host     *ComposedHost              `json:"host,omitempty"` // a host source the host reads
 	Params   map[string]Term            `json:"params,omitempty"`
 	Refine   map[string]Refine          `json:"refine,omitempty"`
 	Requires []string                   `json:"requires,omitempty"`
@@ -131,6 +133,16 @@ type ComposedUse struct {
 	Up       bool                       `json:"up,omitempty"`
 	Waiting  []string                   `json:"waiting,omitempty"` // vars without a value it reads
 	Ask      string                     `json:"ask,omitempty"`     // QueryKey, when no query param waits
+}
+
+// ComposedHost is a host source a use reads: the host maps <package>/<id> in its window config and
+// reads it; ktonpkg runs nothing.
+type ComposedHost struct {
+	Package string            `json:"package"`
+	ID      string            `json:"id"`
+	Format  string            `json:"format"`
+	Columns []string          `json:"columns,omitempty"`
+	Read    []json.RawMessage `json:"read,omitempty"`
 }
 
 // ContentRef is a content file a use shows, by where it is and its hash.
@@ -151,6 +163,12 @@ type ComposedAct struct {
 	Ray     string            `json:"ray,omitempty"`
 	Fields  map[string]string `json:"fields,omitempty"`
 	About   string            `json:"about,omitempty"` // subject.claim, for sign and record
+	// A host act, passed through: the window maps <package>/<id>.
+	ID      string            `json:"id,omitempty"`
+	Kind    string            `json:"kind,omitempty"`
+	Holes   map[string]string `json:"holes,omitempty"`
+	Confirm bool              `json:"confirm,omitempty"`
+	When    *HostWhen         `json:"when,omitempty"`
 }
 
 // Wire sends an event to a var of a composition (by its key).
@@ -259,6 +277,7 @@ type pkgView struct {
 	controls map[string]Control
 	queries  map[string][]byte
 	content  map[string][]byte
+	hosts    map[string]HostSource
 	hashes   map[string]string // role/name -> hash
 }
 
@@ -288,6 +307,9 @@ func (x *composer) pkg(name string) (*pkgView, error) {
 		return nil, err
 	}
 	if v.content, err = r.Content(); err != nil {
+		return nil, err
+	}
+	if v.hosts, err = r.HostSources(); err != nil {
 		return nil, err
 	}
 	ms, err := r.Members()
@@ -368,7 +390,7 @@ func (x *composer) composition(fromPkg string, ref Ref, bound map[string]Term, a
 	f := &frame{pkg: p, id: id, c: c, key: at.parentSection, hash: p.hashes[RoleComposition+"/"+ref.Name], params: bound,
 		chain: append(append([]string(nil), at.chain...), id), depth: at.depth, subject: at.subject, vars: state.Vars}
 	x.out.Compositions = append(x.out.Compositions, ComposedComposition{Key: f.key, Package: pkgName, Name: ref.Name,
-		Hash: f.hash, Kind: c.Kind, Vars: state.Vars})
+		Hash: f.hash, Kind: c.Kind, Vars: state.Vars, Options: c.Options})
 
 	ids := map[string]bool{}
 	var walk func(ps []Part) error
@@ -833,6 +855,14 @@ func (x *composer) use(f *frame, input string, u Use, si int, sc scope, idx, ori
 		cu.Query, cu.Params, cu.Refine = q, params, u.Refine
 		requires["query@1"] = true
 	}
+	if u.Source != nil {
+		hs, ok := f.pkg.hosts[u.Source.Host]
+		if !ok {
+			return refuse("unknown-ref", "%s: %s has no host source %s", key, f.pkg.name, u.Source.Host)
+		}
+		cu.Host = &ComposedHost{Package: f.pkg.name, ID: u.Source.Host, Format: hs.Format, Columns: hs.Columns, Read: hs.Read}
+		requires["host@1"] = true
+	}
 	for _, a := range u.Acts {
 		ca, err := x.act(f, a, sc, key)
 		if err != nil {
@@ -942,6 +972,10 @@ func (x *composer) act(f *frame, a Act, sc scope, key string) (ComposedAct, erro
 	ca := ComposedAct{Intent: a.Intent, Label: a.Label, Control: a.Control, From: a.From, Ray: a.Ray}
 	if ca.Label == "" {
 		ca.Label = a.Intent
+	}
+	if a.Intent == "host" {
+		ca.Package, ca.ID, ca.Kind, ca.Holes, ca.Confirm, ca.When = f.pkg.name, a.ID, a.Kind, a.Holes, a.Confirm, a.When
+		return ca, nil
 	}
 	if a.Control != "" && a.From == nil {
 		ca.Package = f.pkg.name

@@ -334,6 +334,7 @@ func sortedKeys[T any](m map[string]T) []string {
 //	<src>/ui/<name>.json          UIEntry (a C2 slot entry)
 //	<src>/ui/blocks/<name>.json   Block
 //	<src>/ui/compositions/<n>.json Composition
+//	<src>/ui/host/<id>.json        HostSource (host.go)
 //	<src>/content/<path>          what compositions show, as content/<path>
 //	<src>/viewers/<viewer>/…      a viewer tree the package carries (pinned at <package>@<label>)
 //	<src>/requires.json           optional: the packages it needs (ParseRequires)
@@ -343,11 +344,17 @@ func sortedKeys[T any](m map[string]T) []string {
 //
 // Into an existing package of the same name it adds the revision (the label must be new). It refuses
 // to seal a revision whose declarations do not hold together (VerticleProblems).
-func BuildVerticle(dir, name, label, src string, key ed25519.PrivateKey, opt Options) (*Package, *Revision, error) {
+func BuildVerticle(dir, name, label, src string, key ed25519.PrivateKey, opt Options) (pkg *Package, rev *Revision, err error) {
 	p, err := createOrOpen(dir, name, label, key, opt)
 	if err != nil {
 		return nil, nil, err
 	}
+	p.beginBatch() // one write per batch instead of one store read per claim (batch.go)
+	defer func() {
+		if ferr := p.endBatch(); ferr != nil && err == nil {
+			pkg, rev, err = nil, nil, ferr
+		}
+	}()
 	r, err := p.NewRevision(label)
 	if err != nil {
 		return nil, nil, err
@@ -368,6 +375,7 @@ func BuildVerticle(dir, name, label, src string, key ed25519.PrivateKey, opt Opt
 		{"ui", ".json", r.AddUI},
 		{"ui/blocks", ".json", r.AddBlock},
 		{"ui/compositions", ".json", r.AddComposition},
+		{"ui/host", ".json", r.AddHostSource},
 	} {
 		files, err := ktonpkg.NamedFiles(filepath.Join(src, part.dir), part.ext)
 		if err != nil {
@@ -453,7 +461,7 @@ func BuildVerticle(dir, name, label, src string, key ed25519.PrivateKey, opt Opt
 	if probs := append(r.TemplateProblems(), r.VerticleProblems()...); len(probs) > 0 {
 		return nil, nil, fmt.Errorf("the verticle does not hold together: %s", strings.Join(probs, "; "))
 	}
-	if _, err := r.Seal(); err != nil {
+	if err := sealOnce(r); err != nil {
 		return nil, nil, err
 	}
 	return p, r, nil

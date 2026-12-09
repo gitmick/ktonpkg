@@ -3,6 +3,8 @@ package scope
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gitmick/ktonpkg"
+	"kton.dev/plankton/core"
 	pregistry "kton.dev/plankton/registry"
 )
 
@@ -19,7 +22,7 @@ func fixedClock() func() time.Time {
 	return func() time.Time { t = t.Add(time.Second); return t }
 }
 
-func newKey(t *testing.T) ed25519.PrivateKey {
+func newKey(t testing.TB) ed25519.PrivateKey {
 	t.Helper()
 	_, k, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -183,6 +186,15 @@ func TestSeal_AnyNumberOfSealsEachNamingAHeadOfItsRevision(t *testing.T) {
 	if err != nil || len(seals) != 3 {
 		t.Fatalf("drei Siegel erwartet, bekam %d (%v)", len(seals), err)
 	}
+	// The same head again: refused, the existing seal named, nothing written (RR-F3).
+	id, err := r2.Seal()
+	var already *AlreadySealedError
+	if !errors.As(err, &already) || id != seals[2].ID || already.Seal != seals[2].ID {
+		t.Fatalf("second seal of one head: id %s err %v, want the existing %s", id, err, seals[2].ID)
+	}
+	if again, _ := p.Seals(); len(again) != 3 {
+		t.Fatalf("a refused seal wrote a claim: %d seals", len(again))
+	}
 	if problems := p.Verify(); len(problems) > 0 {
 		t.Fatalf("Verify: %v", problems)
 	}
@@ -282,12 +294,12 @@ func TestBuildTemplates_TemplatesAndQueriesOfTheSealedRevision(t *testing.T) {
 }
 
 // Everything the ray carries comes back: a step without a command is identified by its tool, and
-// what is not identity (verifies, parent, a hole's description and origin) travels as claims.
+// what is not identity (verifies, parent, conditions, a hole's description and origin) travels as claims.
 func TestRay_RoundTripKeepsToolTraceAndHoleNotes(t *testing.T) {
 	b := miniBundle(t)
 	urs, _ := b.AddFile("requirements/URS-2.md", []byte("---\nkey: URS-2\n---\n\nReport the count.\n"))
 	b.Ray.Steps = append(b.Ray.Steps, ktonpkg.Step{
-		ID: "report", Parent: "count", Verifies: []string{urs},
+		ID: "report", Parent: "count", Verifies: []string{urs}, Conditions: []core.Condition{{Kind: "host", Ref: "vm-1/abc"}, {Kind: "session", Ref: "qt-e2e-1"}, {Kind: "network"}},
 		Protocol: ktonpkg.Protocol{Tool: "improve.report"},
 		Inputs:   []ktonpkg.Input{{Slot: "out.txt", From: "upstream:count:out.txt"}},
 		Outputs:  []string{"report.txt"}})
@@ -324,6 +336,9 @@ func TestRay_RoundTripKeepsToolTraceAndHoleNotes(t *testing.T) {
 	}
 	if s.Parent != "count" || len(s.Verifies) != 1 || s.Verifies[0] != urs {
 		t.Errorf("parent and verifies must travel: parent %q, verifies %v", s.Parent, s.Verifies)
+	}
+	if fmt.Sprint(s.Conditions) != "[{host vm-1/abc} {session qt-e2e-1} {network }]" {
+		t.Errorf("the declared conditions must travel: %v", s.Conditions)
 	}
 	if h := back.Hole("data"); h == nil || h.Description != "the data set" || h.FilledBy != "the operator" {
 		t.Errorf("the hole's description and origin must travel: %+v", h)
@@ -381,5 +396,90 @@ func TestVerify_ReasonsAreEnglish(t *testing.T) {
 		if german.MatchString(m) {
 			t.Errorf("German reason: %s", m)
 		}
+	}
+}
+
+// A seal no key in keys/ verifies is not a seal: it neither blocks the package's own seal nor counts
+// as one (kton-review F1).
+func TestSeal_AnUnverifiedSealNeitherBlocksNorCounts(t *testing.T) {
+	_, p, r, key := convert(t)
+	keysDir := filepath.Join(p.Dir, "keys")
+	before := map[string]bool{}
+	ents, _ := os.ReadDir(keysDir)
+	for _, e := range ents {
+		before[e.Name()] = true
+	}
+	_, foreign, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.WithSigner(foreign, Options{Clock: fixedClock()})
+	r.P = p
+	if _, err := r.Seal(); err != nil {
+		t.Fatal(err)
+	}
+	ents, _ = os.ReadDir(keysDir)
+	removed := 0
+	for _, e := range ents {
+		if !before[e.Name()] {
+			if err := os.Remove(filepath.Join(keysDir, e.Name())); err != nil {
+				t.Fatal(err)
+			}
+			removed++
+		}
+	}
+	if removed != 1 {
+		t.Fatalf("expected the foreign key's file in keys/, removed %d", removed)
+	}
+	if seals, _ := p.Seals(); len(seals) != 0 {
+		t.Fatalf("the unverified seal counts: %v", seals)
+	}
+	p.WithSigner(key, Options{Clock: fixedClock()})
+	r.P = p
+	id, err := r.Seal()
+	if err != nil {
+		t.Fatalf("the package's own seal was refused: %v", err)
+	}
+	seals, _ := p.Seals()
+	if len(seals) != 1 || seals[0].ID != id || seals[0].Signer == "" {
+		t.Fatalf("seals %v, want only the own seal %s", seals, id)
+	}
+	if got, ci, err := p.Sealed(); err != nil || got.ID != r.ID || ci.ID != id {
+		t.Fatalf("Sealed: %v %v (%v)", got, ci.ID, err)
+	}
+}
+
+// A builder that meets its head sealed already has what it wants (kton-review F2).
+func TestSealOnce_AnAlreadySealedHeadIsDone(t *testing.T) {
+	_, p, r, key := convert(t)
+	p.WithSigner(key, Options{Clock: fixedClock()})
+	r.P = p
+	if err := sealOnce(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := sealOnce(r); err != nil {
+		t.Fatalf("second sealOnce: %v", err)
+	}
+	if _, err := r.Seal(); err == nil {
+		t.Fatal("Seal itself must still report the sealed head")
+	}
+	if seals, _ := p.Seals(); len(seals) != 1 {
+		t.Fatalf("%d seals, want 1", len(seals))
+	}
+}
+
+// A malformed declared condition is refused when the ray is written into a revision.
+func TestRay_AMalformedConditionIsRefused(t *testing.T) {
+	b := miniBundle(t)
+	b.Ray.Steps[0].Conditions = []core.Condition{{Ref: "vm-1"}}
+	if p := b.Verify(); len(p) == 0 {
+		t.Fatal("Verify let a condition without a kind pass")
+	}
+	if err := b.Write(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := FromBundle(b, filepath.Join(t.TempDir(), "mini"), "rev-1", newKey(t), Options{Clock: fixedClock()})
+	if err == nil || !strings.Contains(err.Error(), "has no kind") {
+		t.Fatalf("want a refusal of the condition, got %v", err)
 	}
 }

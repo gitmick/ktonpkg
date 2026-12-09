@@ -254,6 +254,9 @@ func (b *Bundle) Verify() []Problem {
 			add(s.ID, "", "die Kennung kommt mehrfach vor")
 		}
 		seen[s.ID] = true
+		for _, msg := range s.ConditionProblems() {
+			add(s.ID, "", msg)
+		}
 	}
 
 	// Ein Claim, dessen Unterschrift hier niemand nachrechnen kann, ist kein
