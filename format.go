@@ -26,6 +26,7 @@
 package ktonpkg
 
 import (
+	"fmt"
 	"strings"
 
 	"kton.dev/plankton/core"
@@ -91,6 +92,34 @@ type Step struct {
 	Verifies []string `json:"verifies,omitempty"`
 	// Parent ist ein übergeordneter Step, wo die Ablage das verlangt.
 	Parent string `json:"parent,omitempty"`
+	// Conditions are what a run of this step depends on that its record cannot pin (kton SPEC §6.2),
+	// declared as literal values in the kernel's shape: {kind, ref?}, e.g. {"kind": "host", "ref": "<the
+	// VM>"} or {"kind": "session", "ref": "qt-e2e-1"}. The runner writes them into each run's record
+	// (protocol.conditions), which makes that record conditional.
+	//
+	// Like Verifies, they do not enter the step's identity (a condition changes the record, not the
+	// computation, and the same step on another host is the same potential), but they are part of the
+	// package revision.
+	Conditions []core.Condition `json:"conditions,omitempty"`
+}
+
+// ConditionProblems checks a step's declared conditions: each has a kind, without surrounding blanks,
+// and none comes twice. The runner puts them in the kernel's canonical order.
+func (s Step) ConditionProblems() []string {
+	var out []string
+	seen := map[core.Condition]bool{}
+	for _, c := range s.Conditions {
+		switch {
+		case c.Kind == "":
+			out = append(out, fmt.Sprintf("condition %+v has no kind", c))
+		case strings.TrimSpace(c.Kind) != c.Kind || strings.TrimSpace(c.Ref) != c.Ref:
+			out = append(out, fmt.Sprintf("condition %+v has blanks around its kind or ref", c))
+		case seen[c]:
+			out = append(out, fmt.Sprintf("condition %+v comes twice", c))
+		}
+		seen[c] = true
+	}
+	return out
 }
 
 // Protocol beschreibt, **was** ausgeführt wird — nicht wo.

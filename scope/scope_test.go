@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gitmick/ktonpkg"
+	"kton.dev/plankton/core"
 	pregistry "kton.dev/plankton/registry"
 )
 
@@ -292,12 +294,12 @@ func TestBuildTemplates_TemplatesAndQueriesOfTheSealedRevision(t *testing.T) {
 }
 
 // Everything the ray carries comes back: a step without a command is identified by its tool, and
-// what is not identity (verifies, parent, a hole's description and origin) travels as claims.
+// what is not identity (verifies, parent, conditions, a hole's description and origin) travels as claims.
 func TestRay_RoundTripKeepsToolTraceAndHoleNotes(t *testing.T) {
 	b := miniBundle(t)
 	urs, _ := b.AddFile("requirements/URS-2.md", []byte("---\nkey: URS-2\n---\n\nReport the count.\n"))
 	b.Ray.Steps = append(b.Ray.Steps, ktonpkg.Step{
-		ID: "report", Parent: "count", Verifies: []string{urs},
+		ID: "report", Parent: "count", Verifies: []string{urs}, Conditions: []core.Condition{{Kind: "host", Ref: "vm-1/abc"}, {Kind: "session", Ref: "qt-e2e-1"}, {Kind: "network"}},
 		Protocol: ktonpkg.Protocol{Tool: "improve.report"},
 		Inputs:   []ktonpkg.Input{{Slot: "out.txt", From: "upstream:count:out.txt"}},
 		Outputs:  []string{"report.txt"}})
@@ -334,6 +336,9 @@ func TestRay_RoundTripKeepsToolTraceAndHoleNotes(t *testing.T) {
 	}
 	if s.Parent != "count" || len(s.Verifies) != 1 || s.Verifies[0] != urs {
 		t.Errorf("parent and verifies must travel: parent %q, verifies %v", s.Parent, s.Verifies)
+	}
+	if fmt.Sprint(s.Conditions) != "[{host vm-1/abc} {session qt-e2e-1} {network }]" {
+		t.Errorf("the declared conditions must travel: %v", s.Conditions)
 	}
 	if h := back.Hole("data"); h == nil || h.Description != "the data set" || h.FilledBy != "the operator" {
 		t.Errorf("the hole's description and origin must travel: %+v", h)
@@ -460,5 +465,21 @@ func TestSealOnce_AnAlreadySealedHeadIsDone(t *testing.T) {
 	}
 	if seals, _ := p.Seals(); len(seals) != 1 {
 		t.Fatalf("%d seals, want 1", len(seals))
+	}
+}
+
+// A malformed declared condition is refused when the ray is written into a revision.
+func TestRay_AMalformedConditionIsRefused(t *testing.T) {
+	b := miniBundle(t)
+	b.Ray.Steps[0].Conditions = []core.Condition{{Ref: "vm-1"}}
+	if p := b.Verify(); len(p) == 0 {
+		t.Fatal("Verify let a condition without a kind pass")
+	}
+	if err := b.Write(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := FromBundle(b, filepath.Join(t.TempDir(), "mini"), "rev-1", newKey(t), Options{Clock: fixedClock()})
+	if err == nil || !strings.Contains(err.Error(), "has no kind") {
+		t.Fatalf("want a refusal of the condition, got %v", err)
 	}
 }
