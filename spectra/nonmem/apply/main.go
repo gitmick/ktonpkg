@@ -1,7 +1,11 @@
 // apply re-executes the NONMEM normaliser on outputs and records each application, so plankton's
 // Reproduces (and so scope spectrum-check) can reach L1 for two runs:
 //
-//	go run ./spectra/nonmem/apply <registry> <key> <file>...
+//	go run ./spectra/nonmem/apply [--ext | --iq <script>] <registry> <key> <file>...
+//
+// --ext applies spectra/nonmem/ext (normalize-ext.sh, nonmem@7.5.0 v1/v2) instead of
+// spectra/nonmem (normalize-nonmem.sh). --iq applies a spectra/nonmem/iq script (nonmem@7.5.0 v3 on:
+// ICON's IQ rule with the references inside), the package's steps/normalize/normalize-ext-iq.sh.
 //
 // For each file it runs normalize-nonmem.sh in its pinned busybox image (nonmem.Image, no network),
 // signs nonmem.Application(hash of the file, hash of what the script wrote) with key (a hex ed25519
@@ -19,16 +23,30 @@ import (
 	"strings"
 
 	"github.com/gitmick/ktonpkg/spectra/nonmem"
+	"github.com/gitmick/ktonpkg/spectra/nonmem/ext"
+	"github.com/gitmick/ktonpkg/spectra/nonmem/iq"
 	"kton.dev/plankton/core"
 	"kton.dev/plankton/foton"
 	pregistry "kton.dev/plankton/registry"
 )
 
 func main() {
-	if len(os.Args) < 4 {
-		fail(fmt.Errorf("usage: apply <registry> <key> <file>..."))
+	args := os.Args[1:]
+	script, scriptName, application := nonmem.Script, "normalize-nonmem.sh", nonmem.Application
+	if len(args) > 0 && args[0] == "--ext" {
+		script, scriptName, application = ext.Script, "normalize-ext.sh", ext.Application
+		args = args[1:]
+	} else if len(args) > 1 && args[0] == "--iq" {
+		b, err := os.ReadFile(args[1])
+		fail(err)
+		script, scriptName = b, "normalize-ext-iq.sh"
+		application = func(output, normalized string) (*core.Foton, error) { return iq.Application(b, output, normalized) }
+		args = args[2:]
 	}
-	regDir, keyPath, files := os.Args[1], os.Args[2], os.Args[3:]
+	if len(args) < 3 {
+		fail(fmt.Errorf("usage: apply [--ext | --iq <script>] <registry> <key> <file>..."))
+	}
+	regDir, keyPath, files := args[0], args[1], args[2:]
 	raw, err := os.ReadFile(keyPath)
 	fail(err)
 	seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
@@ -47,16 +65,16 @@ func main() {
 		w, err := os.MkdirTemp("", "nonmem-apply-")
 		fail(err)
 		fail(os.WriteFile(filepath.Join(w, "in"), in, 0o644))
-		fail(os.WriteFile(filepath.Join(w, "normalize-nonmem.sh"), nonmem.Script, 0o644))
+		fail(os.WriteFile(filepath.Join(w, scriptName), script, 0o644))
 		cmd := exec.Command("docker", "run", "--rm", "--network", "none", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
-			"-v", w+":/w", "-w", "/w", image, "sh", "normalize-nonmem.sh", "in", "normalized")
+			"-v", w+":/w", "-w", "/w", image, "sh", scriptName, "in", "normalized")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			fail(fmt.Errorf("%s: %v: %s", f, err, out))
 		}
 		norm, err := os.ReadFile(filepath.Join(w, "normalized"))
 		fail(err)
 		os.RemoveAll(w)
-		app, err := nonmem.Application(core.HashBytes(in), core.HashBytes(norm))
+		app, err := application(core.HashBytes(in), core.HashBytes(norm))
 		fail(err)
 		spec := foton.Spec{Protocol: &foton.ProtocolSpec{Kind: app.Protocol.Kind, Descriptor: app.Protocol.Descriptor}}
 		for _, i := range app.Inputs {
