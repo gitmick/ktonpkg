@@ -305,6 +305,9 @@ type ClaimInfo struct {
 	// verifies; empty when none does. Not the keyid the envelope declares: that one the signature
 	// does not cover (kton-review K1).
 	Signer string
+	// When is the claim's when as signed (RFC 3339), for display: it says when the signer says it
+	// signed, not an order (the chain gives the order).
+	When string
 }
 
 // --- Bytes -----------------------------------------------------------------------------------------
@@ -525,7 +528,7 @@ func (p *Package) readChain(scope string, keys []ed25519.PublicKey) ([]ClaimInfo
 		if err != nil || pr.Scope != scope {
 			continue
 		}
-		ci := ClaimInfo{ID: rec.ClaimID, Predicate: pr.Predicate.Key(), Prev: pr.Prev}
+		ci := ClaimInfo{ID: rec.ClaimID, Predicate: pr.Predicate.Key(), Prev: pr.Prev, When: pr.When}
 		if len(st.Subject) > 0 {
 			ci.Subject = st.Subject[0].Key()
 		}
