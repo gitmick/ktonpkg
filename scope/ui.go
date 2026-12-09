@@ -56,6 +56,10 @@ var Slots = []string{"activity", "home-tile", "status-item", "review-view", "rec
 // ClaimCheckShape is what a claim-check query projects at least: one row per problem with the
 // claim, ?problem a code or a word. It may also give ?detail, ?field, ?value, ?claim and ?template;
 // no row is no problem (ui-shell, 09.12.).
+//
+// $CLAIM is bound as subject.claim is everywhere: the claim's id as a literal, "sha256:<hex>" (type
+// hash, as in Compose), not as a node. A query that matches the claim as a node makes it one, e.g.
+// BIND(IRI(CONCAT("https://kton.dev/o/", STRAFTER($CLAIM, "sha256:"))) AS ?c).
 var ClaimCheckShape = []string{"problem"}
 
 // ShellValues are what a slot entry's inputs may bind from (C2.2, plus subject.iri and subject.claim
