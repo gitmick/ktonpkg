@@ -26,7 +26,7 @@ func trustFixture(t *testing.T, appKey ed25519.PrivateKey) (*Revision, *pregistr
 	t.Helper()
 	ref := newRunner(t)
 	pkgKey := newKey(t)
-	_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), "v1", toolSrc(t, nil, nil), referenceRuns(ref), pkgKey, Options{})
+	_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, toolSrc(t, nil, nil), referenceRuns(ref), pkgKey, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

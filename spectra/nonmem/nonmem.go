@@ -25,7 +25,7 @@ const (
 	// ScriptPath is where the package carries the script.
 	ScriptPath = "steps/normalize/normalize-nonmem.sh"
 	// Spectrum and Of name the spectrum and the tool it qualifies.
-	Spectrum = "nonmem-7.5"
+	Spectrum = "com.scinteco/nonmem-7.5.1/theophylline-run1"
 	Of       = "nonmem_7.5 docker (NONMEM 7.5.1, improve)"
 )
 

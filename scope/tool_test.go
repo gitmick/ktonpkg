@@ -15,6 +15,13 @@ import (
 	"kton.dev/plankton/spectrum"
 )
 
+// testVersion and testSpectrum follow the naming rule (ktonpkg naming.go).
+const (
+	testVersion  = "4.4.1+nix.0123abc.r1"
+	testVersion2 = "4.4.1+nix.0123abc.r2"
+	testSpectrum = "com.example/jam-r-4.4.1/fixture-checks"
+)
+
 const testToolImage = "oci://docker.io/scinteco/jam-r@sha256:" +
 	"1111111111111111111111111111111111111111111111111111111111111111"
 
@@ -84,7 +91,7 @@ func toolSrc(t *testing.T, edit func(m map[string]any), files map[string]string)
 	t.Helper()
 	src := t.TempDir()
 	manifest := map[string]any{
-		"name": "jam-r", "of": "R as set up for TQ", "image": testToolImage,
+		"name": "com.example/jam-r", "spectrum": testSpectrum, "of": "R as set up for TQ", "image": testToolImage,
 		"command": "Rscript\n<command-file>", "programs": []string{"Rscript"},
 		"hidden": []map[string]string{{"name": "licence", "target": "/opt/tool/licence.lic"}},
 		"members": []map[string]any{
@@ -142,7 +149,7 @@ func referenceRuns(r *runner) ReferenceRuns {
 func TestBuildTool_BuildsAQualifiableToolPackage(t *testing.T) {
 	r := newRunner(t)
 	dir := filepath.Join(t.TempDir(), "jam-r")
-	p, rev, err := BuildTool(dir, "v1", toolSrc(t, nil, nil), referenceRuns(r), newKey(t), Options{Clock: fixedClock()})
+	p, rev, err := BuildTool(dir, testVersion, toolSrc(t, nil, nil), referenceRuns(r), newKey(t), Options{Clock: fixedClock()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +199,7 @@ func TestBuildTool_BuildsAQualifiableToolPackage(t *testing.T) {
 		}
 	}
 	user := t.TempDir()
-	if in, err := p.Install("v1", filepath.Join(user, "plankton"), filepath.Join(user, "nekton")); err != nil || in.Claims == 0 {
+	if in, err := p.Install(testVersion, filepath.Join(user, "plankton"), filepath.Join(user, "nekton")); err != nil || in.Claims == 0 {
 		t.Fatalf("install %+v (%v)", in, err)
 	}
 }
@@ -202,7 +209,7 @@ func TestBuildTool_BuildsAQualifiableToolPackage(t *testing.T) {
 func TestCoverage_FollowsTheSpectrumCheck(t *testing.T) {
 	r := newRunner(t)
 	runs := referenceRuns(r)
-	_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), "v1", toolSrc(t, nil, nil), runs, newKey(t), Options{})
+	_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, toolSrc(t, nil, nil), runs, newKey(t), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +307,7 @@ func TestBuildTool_Refuses(t *testing.T) {
 			if c.runs != nil {
 				runs = c.runs(runs)
 			}
-			_, _, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), "v1", toolSrc(t, c.edit, c.files), runs, newKey(t), Options{})
+			_, _, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, toolSrc(t, c.edit, c.files), runs, newKey(t), Options{})
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("want an error mentioning %q, got %v", c.want, err)
 			}
@@ -331,7 +338,7 @@ func TestBuildTool_BuildRecordMustNameTheImage(t *testing.T) {
 		m["build"] = map[string]any{"flake": "flake.nix", "record": "build/record.json"}
 	}
 	files := map[string]string{"flake.nix": "{ }\n", "build/record.json": record(digest)}
-	_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), "v1", toolSrc(t, build, files), referenceRuns(r), newKey(t), Options{})
+	_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, toolSrc(t, build, files), referenceRuns(r), newKey(t), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +346,7 @@ func TestBuildTool_BuildRecordMustNameTheImage(t *testing.T) {
 		t.Fatalf("ToolProblems: %v", probs)
 	}
 	files["build/record.json"] = record(core.HashBytes([]byte("another image")))
-	_, _, err = BuildTool(filepath.Join(t.TempDir(), "jam-r"), "v1", toolSrc(t, build, files), referenceRuns(r), newKey(t), Options{})
+	_, _, err = BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, toolSrc(t, build, files), referenceRuns(r), newKey(t), Options{})
 	if err == nil || !strings.Contains(err.Error(), "image digest") {
 		t.Fatalf("want a refusal naming the image digest, got %v", err)
 	}
@@ -354,7 +361,7 @@ func TestBuildTool_OutputInTheFrameAndAnOwnNormalizer(t *testing.T) {
 		n := m["normalizer"].(map[string]any)
 		n["image"], n["command"] = busybox, "sh\n<command-file>"
 	}, nil)
-	_, r, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), "v1", src, referenceRuns(newRunner(t)), newKey(t), Options{})
+	_, r, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, src, referenceRuns(newRunner(t)), newKey(t), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,5 +373,36 @@ func TestBuildTool_OutputInTheFrameAndAnOwnNormalizer(t *testing.T) {
 	st := ray.Step("fences")
 	if st == nil || st.Protocol.Image != busybox || st.Protocol.Command.Args != "sh\n<command-file>\noutput\nnormalized.out" {
 		t.Fatalf("the normaliser step: %+v", st)
+	}
+}
+
+func TestBuildTool_NamingRule(t *testing.T) {
+	r := newRunner(t)
+	runs := referenceRuns(r)
+	// a new package under a name from before the rule, a revision label that is no version, no spectrum name
+	for name, edit := range map[string]func(map[string]any){
+		"no publisher": func(m map[string]any) { m["name"] = "jam-r" },
+		"no spectrum":  func(m map[string]any) { delete(m, "spectrum") },
+		"bad spectrum": func(m map[string]any) { m["spectrum"] = "jam-r@4.4.1" },
+	} {
+		if _, _, err := BuildTool(filepath.Join(t.TempDir(), "p"), testVersion, toolSrc(t, edit, nil), runs, newKey(t), Options{}); err == nil || !strings.Contains(err.Error(), "naming:") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, _, err := BuildTool(filepath.Join(t.TempDir(), "p"), "v1", toolSrc(t, nil, nil), runs, newKey(t), Options{}); err == nil || !strings.Contains(err.Error(), "revision label") {
+		t.Errorf("label v1: %v", err)
+	}
+	// a package from before the rule keeps its name, its labels and its spectrum named after it
+	dir := filepath.Join(t.TempDir(), "legacy")
+	legacy := func(m map[string]any) { m["name"] = "jam-r"; delete(m, "spectrum") }
+	if _, err := Create(dir, "jam-r", newKey(t), Options{}); err != nil {
+		t.Fatal(err)
+	}
+	_, rev, err := BuildTool(dir, "v2", toolSrc(t, legacy, nil), runs, newKey(t), Options{})
+	if err != nil {
+		t.Fatalf("legacy package: %v", err)
+	}
+	if spec, err := rev.Spectrum(); err != nil || spec.Spectrum != "jam-r" {
+		t.Errorf("legacy spectrum %v %v", spec, err)
 	}
 }
