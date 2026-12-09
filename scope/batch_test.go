@@ -54,7 +54,7 @@ func TestBatch_SameBytesAsOneAddPerClaim(t *testing.T) {
 		oneByOne = one
 		defer func() { oneByOne = false }()
 		dir := filepath.Join(t.TempDir(), "jam-r")
-		if _, _, err := BuildTool(dir, "v1", src, referenceRuns(r), key, Options{Clock: fixedClock()}); err != nil {
+		if _, _, err := BuildTool(dir, testVersion, src, referenceRuns(r), key, Options{Clock: fixedClock()}); err != nil {
 			t.Fatal(err)
 		}
 		return storeBytes(t, dir)

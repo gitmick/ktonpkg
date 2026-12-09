@@ -15,11 +15,11 @@ func TestInvocations_MembersCountersAndNormalizerFromThePackage(t *testing.T) {
 	r := newRunner(t)
 	dir := filepath.Join(t.TempDir(), "jam-r")
 	rr := referenceRuns(r)
-	p, rev, err := BuildTool(dir, "v1", toolSrc(t, nil, nil), rr, newKey(t), Options{Clock: fixedClock()})
+	p, rev, err := BuildTool(dir, testVersion, toolSrc(t, nil, nil), rr, newKey(t), Options{Clock: fixedClock()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, sealCI, seals, err := p.SealedRevision("v1", false)
+	got, sealCI, seals, err := p.SealedRevision(testVersion, false)
 	if err != nil || got.ID != rev.ID || len(seals) != 1 || seals[0].ID != sealCI.ID {
 		t.Fatalf("sealed revision %v seal %v seals %d (%v)", got, sealCI.ID, len(seals), err)
 	}
@@ -73,27 +73,27 @@ func TestSealedRevision_OnlyTheLatestUnlessAskedAndNothingAfterTheSeal(t *testin
 	r := newRunner(t)
 	dir := filepath.Join(t.TempDir(), "jam-r")
 	key := newKey(t)
-	if _, _, err := BuildTool(dir, "v1", toolSrc(t, nil, nil), referenceRuns(r), key, Options{Clock: fixedClock()}); err != nil {
+	if _, _, err := BuildTool(dir, testVersion, toolSrc(t, nil, nil), referenceRuns(r), key, Options{Clock: fixedClock()}); err != nil {
 		t.Fatal(err)
 	}
-	p, v2, err := BuildTool(dir, "v2", toolSrc(t, nil, nil), referenceRuns(r), key, Options{Clock: fixedClock()})
+	p, v2, err := BuildTool(dir, testVersion2, toolSrc(t, nil, nil), referenceRuns(r), key, Options{Clock: fixedClock()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := p.SealedRevision("v1", false); err == nil || !strings.Contains(err.Error(), "--not-latest") {
+	if _, _, _, err := p.SealedRevision(testVersion, false); err == nil || !strings.Contains(err.Error(), "--not-latest") {
 		t.Errorf("v1 without --not-latest: %v", err)
 	}
-	if got, _, _, err := p.SealedRevision("v1", true); err != nil || got.Label != "v1" {
+	if got, _, _, err := p.SealedRevision(testVersion, true); err != nil || got.Label != testVersion {
 		t.Errorf("v1 with --not-latest: %v (%v)", got, err)
 	}
-	if got, _, _, err := p.SealedRevision("v2", false); err != nil || got.ID != v2.ID {
+	if got, _, _, err := p.SealedRevision(testVersion2, false); err != nil || got.ID != v2.ID {
 		t.Errorf("v2: %v (%v)", got, err)
 	}
 	// A claim after the seal: what would be read is not what was sealed.
 	if _, err := v2.Claim(v2.ID, Image, map[string]any{"value": "oci://example/other@sha256:00"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := p.SealedRevision("v2", false); err == nil || !strings.Contains(err.Error(), "after its last seal") {
+	if _, _, _, err := p.SealedRevision(testVersion2, false); err == nil || !strings.Contains(err.Error(), "after its last seal") {
 		t.Errorf("claims after the seal: %v", err)
 	}
 }
@@ -140,11 +140,11 @@ func TestSealedRevision_IgnoresAnUnverifiedSeal(t *testing.T) {
 	r := newRunner(t)
 	dir := filepath.Join(t.TempDir(), "jam-r")
 	key := newKey(t)
-	p, v1, err := BuildTool(dir, "v1", toolSrc(t, nil, nil), referenceRuns(r), key, Options{Clock: fixedClock()})
+	p, v1, err := BuildTool(dir, testVersion, toolSrc(t, nil, nil), referenceRuns(r), key, Options{Clock: fixedClock()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := p.SealedRevision("v1", false); err != nil {
+	if _, _, _, err := p.SealedRevision(testVersion, false); err != nil {
 		t.Fatal(err)
 	}
 	keysDir := filepath.Join(p.Dir, KeyDir)
@@ -170,7 +170,7 @@ func TestSealedRevision_IgnoresAnUnverifiedSeal(t *testing.T) {
 		}
 	}
 	// The verified seal is still the last one, and the head has moved past it: refused, not served.
-	if _, _, _, err := p.SealedRevision("v1", false); err == nil || !strings.Contains(err.Error(), "after its last seal") {
+	if _, _, _, err := p.SealedRevision(testVersion, false); err == nil || !strings.Contains(err.Error(), "after its last seal") {
 		t.Fatalf("an unverified seal at the head was accepted: %v", err)
 	}
 	if seals, _ := p.Seals(); len(seals) != 1 {

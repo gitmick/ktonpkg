@@ -18,6 +18,7 @@ import (
 // testVersion and testSpectrum follow the naming rule (ktonpkg naming.go).
 const (
 	testVersion  = "4.4.1+nix.0123abc.r1"
+	testVersion2 = "4.4.1+nix.0123abc.r2"
 	testSpectrum = "com.example/jam-r-4.4.1/fixture-checks"
 )
 
