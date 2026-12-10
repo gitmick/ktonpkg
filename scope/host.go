@@ -75,7 +75,13 @@ type Tree struct {
 	// BySurface is the column that holds a row's session name; the window's surface switch lists the
 	// rows by it (ui-shell, 07.12.).
 	BySurface string `json:"bySurface,omitempty"`
+	// Count says what the window counts per parent node, in the view's description and in the badge:
+	// "waiting", the rows waiting (ui-shell, kton-cockpit #587). A closed set, as place is.
+	Count string `json:"count,omitempty"`
 }
+
+// TreeCounts are what a tree may count.
+var TreeCounts = []string{"waiting"}
 
 // Columns is one column name or a list of them; it is always kept, and passed on, as a list.
 type Columns []string
@@ -311,6 +317,9 @@ func (p *uiPackage) compositionOptionsProblems(c Composition) []string {
 	}
 	column("parent", t.Parent, false)
 	column("bySurface", t.BySurface, false)
+	if t.Count != "" && !has(TreeCounts, t.Count) {
+		add("tree count %q is not one of %s", t.Count, strings.Join(TreeCounts, ", "))
+	}
 	for _, c := range t.Tooltip {
 		column("tooltip", c, true)
 	}
