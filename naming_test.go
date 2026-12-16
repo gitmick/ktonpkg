@@ -6,13 +6,13 @@ import (
 )
 
 func TestPackageNames(t *testing.T) {
-	for _, ok := range []string{"com.scinteco/nonmem", "com.scinteco/iq-runner-tools", "org.r-project/r", "com.scinteco/r"} {
+	for _, ok := range []string{"com.example/nonmem", "com.example/iq-runner-tools", "org.r-project/r", "com.example/r"} {
 		if p := PackageNameProblems(ok); p != nil {
 			t.Errorf("%s: %v", ok, p)
 		}
 	}
-	for _, bad := range []string{"nonmem@7.5.0", "shell", "scinteco/r", "com.scinteco/R", "com.scinteco/r_x",
-		"Com.Scinteco/r", "com.scinteco/", "com.scinteco/r/x", "com.scinteco/r@4.5.1"} {
+	for _, bad := range []string{"nonmem@7.5.0", "shell", "example/r", "com.example/R", "com.example/r_x",
+		"Com.Example/r", "com.example/", "com.example/r/x", "com.example/r@4.5.1"} {
 		if PackageNameProblems(bad) == nil {
 			t.Errorf("%s passed", bad)
 		}
@@ -46,14 +46,14 @@ func TestVersions(t *testing.T) {
 }
 
 func TestSpectrumNames(t *testing.T) {
-	for _, ok := range []string{"com.scinteco/nonmem-7.5.0/icon-examples-xmlcompare", "com.scinteco/r-4.5.1/make-check-fatal",
-		"com.scinteco/r-4.5.1/recommended-tests", "com.scinteco/iq-runner-tools/runner-controls"} {
+	for _, ok := range []string{"com.example/nonmem-7.5.0/icon-examples-xmlcompare", "com.example/r-4.5.1/make-check-fatal",
+		"com.example/r-4.5.1/recommended-tests", "com.example/iq-runner-tools/runner-controls"} {
 		if p := SpectrumNameProblems(ok); p != nil {
 			t.Errorf("%s: %v", ok, p)
 		}
 	}
-	for _, bad := range []string{"nonmem@7.5.0", "nonmem-7.5.0/icon-examples-xmlcompare", "com.scinteco/r-4.5.1",
-		"com.scinteco/R-4.5.1/x", "com.scinteco/r-4.5.1/Make_Check", "a/b/c/d"} {
+	for _, bad := range []string{"nonmem@7.5.0", "nonmem-7.5.0/icon-examples-xmlcompare", "com.example/r-4.5.1",
+		"com.example/R-4.5.1/x", "com.example/r-4.5.1/Make_Check", "a/b/c/d"} {
 		if SpectrumNameProblems(bad) == nil {
 			t.Errorf("%s passed", bad)
 		}
@@ -90,7 +90,7 @@ func TestVersionOrder(t *testing.T) {
 // Every name the rule admits is safe as a path: no "." or ".." part, no separator inside a part,
 // lower case only (no two names differ only in case).
 func TestNamesAreSafePaths(t *testing.T) {
-	for _, n := range []string{"com.scinteco/r", "dev.kton/index-guard", "com.scinteco/iq-runner-tools"} {
+	for _, n := range []string{"com.example/r", "dev.kton/index-guard", "com.example/iq-runner-tools"} {
 		if PackageNameProblems(n) != nil {
 			t.Fatal(n)
 		}
@@ -100,7 +100,7 @@ func TestNamesAreSafePaths(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range []string{"../r", "com.scinteco/..", "com.scinteco/.", "./r", "com..scinteco/r", "com.scinteco/r\\x"} {
+	for _, bad := range []string{"../r", "com.example/..", "com.example/.", "./r", "com..example/r", "com.example/r\\x"} {
 		if PackageNameProblems(bad) == nil {
 			t.Errorf("%q passed", bad)
 		}

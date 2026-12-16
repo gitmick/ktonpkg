@@ -4,14 +4,14 @@ package ktonpkg
 //
 // Identity stays hash and seal; a name says who stands behind a package and what it is.
 //
-//	package   <publisher>/<tool>                     com.scinteco/nonmem, com.scinteco/iq-runner-tools
+//	package   <publisher>/<tool>                     com.example/nonmem, com.example/iq-runner-tools
 //	version   <upstream>+<recipe>.<pin>.r<n>         7.5.0+nix.b6018f87.r3
 //	          <recipe>.<pin>.r<n>                    nix.b6018f87.r1 (a bundle with no upstream version)
 //	          <upstream>                             a package with no build of its own
-//	full      <package>@<version>                    com.scinteco/r@4.5.1+nix.b6018f87.r2
-//	spectrum  <publisher>/<subject>/<check>          com.scinteco/r-4.5.1/make-check-fatal
+//	full      <package>@<version>                    com.example/r@4.5.1+nix.b6018f87.r2
+//	spectrum  <publisher>/<subject>/<check>          com.example/r-4.5.1/make-check-fatal
 //
-// The publisher is a reverse domain name the publisher controls (com.scinteco). The version is the
+// The publisher is a reverse domain name the publisher controls (com.example). The version is the
 // label of the package revision: upstream says which release of the tool, recipe and pin say what it
 // was built from (nix and the nixpkgs commit, at least 7 hex digits), r<n> is the publisher's own
 // revision of that build. A spectrum is named apart from the tool, by what it checks, so that another
@@ -25,7 +25,7 @@ package ktonpkg
 // ones by hash where needed.
 //
 // kton's own packages use kton's namespace (dev.kton, from kton.dev), never a customer's: kton must not
-// depend on scinteco (kton-review 02.12.2026).
+// depend on a customer (kton-review 02.12.2026).
 //
 // Paths: a name may become a folder (<publisher>/<tool>@<version>). Every part is lower case, starts
 // with a letter or digit and holds only [a-z0-9.-] (the version also '+'), so no part is "." or "..",
@@ -64,11 +64,11 @@ type Version struct {
 func PackageNameProblems(name string) []string {
 	pub, tool, ok := strings.Cut(name, "/")
 	if !ok {
-		return []string{fmt.Sprintf("package %q has no publisher: <publisher>/<tool>, e.g. com.scinteco/%s", name, name)}
+		return []string{fmt.Sprintf("package %q has no publisher: <publisher>/<tool>, e.g. com.example/%s", name, name)}
 	}
 	var probs []string
 	if !publisherRe.MatchString(pub) {
-		probs = append(probs, fmt.Sprintf("publisher %q is not a reverse domain name (e.g. com.scinteco)", pub))
+		probs = append(probs, fmt.Sprintf("publisher %q is not a reverse domain name (e.g. com.example)", pub))
 	}
 	if !toolRe.MatchString(tool) {
 		probs = append(probs, fmt.Sprintf("tool %q is not lower-case words joined by '-'", tool))
@@ -116,7 +116,7 @@ func (v Version) String() string {
 func SpectrumNameProblems(name string) []string {
 	parts := strings.Split(name, "/")
 	if len(parts) != 3 {
-		return []string{fmt.Sprintf("spectrum %q is not <publisher>/<subject>/<check>, e.g. com.scinteco/r-4.5.1/make-check-fatal", name)}
+		return []string{fmt.Sprintf("spectrum %q is not <publisher>/<subject>/<check>, e.g. com.example/r-4.5.1/make-check-fatal", name)}
 	}
 	var probs []string
 	if !publisherRe.MatchString(parts[0]) {
