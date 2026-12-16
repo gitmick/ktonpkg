@@ -67,3 +67,17 @@ func hasKey[T any](m map[string]T, k string) bool {
 	_, ok := m[k]
 	return ok
 }
+
+// A revision written past AddViewConfig (another writer, an older ktonpkg) is checked again on read.
+func TestViewConfig_ReadChecksAgain(t *testing.T) {
+	r, err := buildUI(t, map[string]string{"views/pmx.json": pmxView})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.addNamed(RoleViewConfig, "qm", []byte(`{"view":"kton-web/view@9","name":"qm"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if vs, err := r.ViewConfigs(); err == nil || !strings.Contains(err.Error(), `view "qm"`) {
+		t.Fatalf("an unknown format was read without a word: %q %v", vs, err)
+	}
+}

@@ -13,7 +13,8 @@ import (
 //
 // ktonpkg checks the structure only: a JSON object whose "view" names a known format and whose
 // "name" is the file's. The content is the format's to check (kton-web's validate); the bytes pass
-// through unchanged.
+// through unchanged. The name only has to be a member name here, which allows more than kton-web's
+// [a-z][a-z0-9-]*: a host runs kton-web's check when it installs the package.
 
 // RoleViewConfig is a view configuration: views/<name>.json.
 const RoleViewConfig = "view"
