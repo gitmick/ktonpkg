@@ -74,15 +74,16 @@ func TestFrontmatter_QMPackages(t *testing.T) {
 	}
 }
 
-// qmPackages is qm-packages' documents folder, or the test is skipped where it is not.
+// qmPackages is qm-packages' documents folder from $QM_PACKAGES, or the test is skipped: the
+// sources are private, so no machine path is written here.
 func qmPackages(t *testing.T) string {
 	t.Helper()
 	dir := os.Getenv("QM_PACKAGES")
 	if dir == "" {
-		dir = "/home/lanes/workstreams/active/userinterface/incoming/sources/qm-packages"
+		t.Skip("QM_PACKAGES is not set (the qm-packages sources)")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "documents")); err != nil {
-		t.Skip("qm-packages sources are not on this machine (set QM_PACKAGES)")
+		t.Skipf("no documents folder under QM_PACKAGES (%v)", err)
 	}
 	return filepath.Join(dir, "documents")
 }
