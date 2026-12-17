@@ -33,10 +33,10 @@ stands behind a package and what it is.
 
 | what | form | example |
 |---|---|---|
-| package | `<publisher>/<tool>` | `com.scinteco/nonmem`, `dev.kton/index-guard` |
+| package | `<publisher>/<tool>` | `com.example/nonmem`, `dev.kton/index-guard` |
 | version (= the revision label) | `<upstream>+<recipe>.<pin>.r<n>` | `7.5.0+nix.b6018f87.r3` |
 | version of a bundle | `<recipe>.<pin>.r<n>` | `nix.b6018f87.r1` |
-| spectrum | `<publisher>/<subject>/<check>` | `com.scinteco/r-4.5.1/make-check-fatal` |
+| spectrum | `<publisher>/<subject>/<check>` | `com.example/r-4.5.1/make-check-fatal` |
 
 - **Publisher:** a reverse domain name the publisher controls. kton's own packages are under `dev.kton`, never
   under a customer's namespace.
