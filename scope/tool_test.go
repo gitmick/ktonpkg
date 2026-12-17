@@ -22,7 +22,7 @@ const (
 	testSpectrum = "com.example/jam-r-4.4.1/fixture-checks"
 )
 
-const testToolImage = "oci://docker.io/scinteco/jam-r@sha256:" +
+const testToolImage = "oci://registry.example.com/example/jam-r@sha256:" +
 	"1111111111111111111111111111111111111111111111111111111111111111"
 
 // runner signs runs into a plankton registry, with their outputs under root, as an executor would.

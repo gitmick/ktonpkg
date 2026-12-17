@@ -96,7 +96,7 @@ func TestAcceptance_QMPackagesRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			req := ComposeRequest{Package: "qm-reports", Composition: strings.ToLower(c.Class) + "-class",
-				Subject: Subject{IRI: "https://scinteco.com/ns/qms#" + id, Identifier: id, Title: ""},
+				Subject: Subject{IRI: "https://example.com/ns/qms#" + id, Identifier: id, Title: ""},
 				Inputs:  map[string]*Input{"chapters": in}, Packages: packages, Results: map[string]Answer{}}
 			composed, needs, err := Compose(req)
 			if err != nil || len(needs) > 0 {
