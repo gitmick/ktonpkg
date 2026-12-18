@@ -406,3 +406,33 @@ func TestBuildTool_NamingRule(t *testing.T) {
 		t.Errorf("legacy spectrum %v %v", spec, err)
 	}
 }
+
+// The spectrum part is stored in its canonical bytes: the file's hash is the class id, and the
+// claim names the same id (P5).
+func TestBuildTool_SpectrumFileHashIsItsID(t *testing.T) {
+	_, r, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, toolSrc(t, nil, nil), referenceRuns(newRunner(t)), newKey(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts, err := r.partsOf(RoleSpectrum)
+	if err != nil || len(parts) != 1 {
+		t.Fatalf("spectrum parts: %v %v", parts, err)
+	}
+	spec, err := r.Spectrum()
+	if err != nil || spec == nil {
+		t.Fatalf("spectrum: %v %v", spec, err)
+	}
+	id, err := spec.ID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for h, v := range parts {
+		body, err := r.P.Blob(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h != id || core.HashBytes(body) != id || str(v["spectrum"]) != id {
+			t.Fatalf("file %s, bytes %s, claim %v; class id %s", h, core.HashBytes(body), v["spectrum"], id)
+		}
+	}
+}
