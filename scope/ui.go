@@ -119,6 +119,11 @@ type UIEntry struct {
 	// an area says it; the shell shows it in the sign dialog and passes it as say --scope. An activity
 	// with an area says them in area.scopes instead.
 	Scopes *AreaScopes `json:"scopes,omitempty"`
+	// Source, Act and Accepts belong to the slots of fileslots.go: a host source (an explorer-item's marks,
+	// a setup-step's check), the host act the entry starts, and what a drop-target takes.
+	Source  *UseSource `json:"source,omitempty"`
+	Act     *Act       `json:"act,omitempty"`
+	Accepts []string   `json:"accepts,omitempty"`
 }
 
 // Area is C3's addition to an activity entry.
@@ -658,6 +663,7 @@ func (r *Revision) uiProblems(qs, ts map[string][]byte, cs map[string]Control, v
 			add("ui %q: %s", n, m)
 		}
 	}
+	out = append(out, dropProblems(ui)...)
 	for _, n := range sortedKeys(bs) {
 		for _, m := range p.blockProblems(n, bs[n]) {
 			add("block %q: %s", n, m)
@@ -668,6 +674,7 @@ func (r *Revision) uiProblems(qs, ts map[string][]byte, cs map[string]Control, v
 			add("composition %q: %s", n, m)
 		}
 	}
+	out = append(out, p.sameActProblems(ui)...)
 	for _, m := range p.cycleProblems() {
 		add("%s", m)
 	}
@@ -950,7 +957,7 @@ func (p *uiPackage) entryProblems(e UIEntry) []string {
 	}
 	if e.When != nil {
 		out = append(out, p.whenProblems(e.When, "when")...)
-		if e.When.Kind == KindFile && has(Slots, e.Slot) {
+		if e.When.Kind == KindFile && has(Slots, e.Slot) && !has(fileSlots, e.Slot) {
 			add("slot %s is not about a file", e.Slot)
 		}
 	}
@@ -977,6 +984,7 @@ func (p *uiPackage) entryProblems(e UIEntry) []string {
 			add("the composition %q is not in the package", e.Composition)
 		}
 	}
+	out = append(out, p.fileSlotProblems(e)...)
 	// What each slot needs.
 	view := e.Viewer != "" || e.Composition != ""
 	switch e.Slot {

@@ -62,6 +62,12 @@ var slots = []Slot{
 	{Name: "finding-source", Class: ClassWebSafe},
 	{Name: "material-editor", Class: ClassWebSafe},
 	{Name: "claim-check", Class: ClassWebSafe},
+	// The five of ADR-041 section 6 (fileslots.go).
+	{Name: SlotExplorerItem, Class: ClassHostOnly},
+	{Name: SlotEditorAction, Class: ClassHostOnly},
+	{Name: SlotPanelView, Class: ClassHostOnly},
+	{Name: SlotSetupStep, Class: ClassHostOnly},
+	{Name: SlotDropTarget, Class: ClassHostOnly},
 }
 
 // Classes is a copy of the list of capabilities and slots with their classes.

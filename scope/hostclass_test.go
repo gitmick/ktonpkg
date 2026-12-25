@@ -16,7 +16,8 @@ func TestClasses_AreTheADRsTable(t *testing.T) {
 	wantSlots := map[string]string{
 		"activity": "web-safe", "home-tile": "web-safe", "status-item": "web-safe", "review-view": "web-safe",
 		"record-view": "web-safe", "claim-check": "web-safe", "finding-source": "web-safe", "material-editor": "web-safe",
-		"run-action": "host-only",
+		"run-action": "host-only", "explorer-item": "host-only", "editor-action": "host-only", "panel-view": "host-only",
+		"setup-step": "host-only", "drop-target": "host-only",
 	}
 	gotCaps, gotSlots := map[string]string{}, map[string]string{}
 	c := Classes()
@@ -54,7 +55,7 @@ func TestClasses_NamesInUseStay(t *testing.T) {
 	if got := strings.Join(ActCapabilities, " "); got != "run@1 record@1 sign@1 communication@1" {
 		t.Errorf("act capabilities: %s", got)
 	}
-	if got := strings.Join(Slots, " "); got != "activity home-tile status-item review-view record-view run-action finding-source material-editor claim-check" {
+	if got := strings.Join(Slots, " "); got != "activity home-tile status-item review-view record-view run-action finding-source material-editor claim-check explorer-item editor-action panel-view setup-step drop-target" {
 		t.Errorf("slots: %s", got)
 	}
 }
