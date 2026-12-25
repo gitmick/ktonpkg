@@ -16,6 +16,8 @@
 //	                                                                       ein Vokabularpaket bauen (Template-Profil)
 //	scope verticle <ziel> <name> <revision> --src <dir> --key <schlüssel>
 //	                                                                       ein Verticle bauen (Profil verticle)
+//	scope classes                                                          Fähigkeiten und Slots mit ihrer Klasse,
+//	                                                                       web-safe oder host-only (JSON)
 //
 // from-bundle --only-measured lässt Referenzen und Dokumente weg, die mit ihren Läufen nachkommen.
 //
@@ -42,8 +44,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "classes" {
+		emit(scope.Classes())
+		return
+	}
 	if len(os.Args) < 3 {
-		fail("usage: scope from-bundle|inspect|view|seal|invocation|add-run|install|migrate|templates|verticle|tool|coverage|spectrum-check|union|convert …")
+		fail("usage: scope from-bundle|inspect|view|seal|invocation|add-run|install|migrate|templates|verticle|tool|coverage|spectrum-check|union|convert|classes …")
 	}
 	args, keyPath := flag(os.Args[2:], "--key")
 	args, onlyMeasured := boolFlag(args, "--only-measured")

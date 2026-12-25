@@ -49,9 +49,8 @@ func (c Control) EffectiveKind() string {
 	return c.Kind
 }
 
-// Slots are the v1 slots of C2.1.
-var Slots = []string{"activity", "home-tile", "status-item", "review-view", "record-view", "run-action",
-	"finding-source", "material-editor", "claim-check"}
+// Slots are the names of the slots; hostclass.go declares them, each with its class.
+var Slots = slotNames()
 
 // ClaimCheckShape is what a claim-check query projects at least: one row per problem with the
 // claim, ?problem a code or a word. It may also give ?detail, ?field, ?value, ?claim and ?template;
@@ -75,10 +74,11 @@ var ShellValues = []string{"subject.id", "subject.iri", "subject.claim", "subjec
 var compositionValues = append(append([]string(nil), ShellValues...),
 	"subject.class", "part.id", "part.iri", "composition.id")
 
-// Capabilities a block may name. The acts never hide a block, so they may only be optional.
+// Capabilities a block may name; hostclass.go declares them, each with its class. The acts never hide
+// a block, so they may only be optional.
 var (
-	DataCapabilities = []string{"query@1", "product@1", "graph@1", "content@1", "open@1", "host@1"}
-	ActCapabilities  = []string{"run@1", "record@1", "sign@1", "communication@1"}
+	DataCapabilities = capabilityNames(false)
+	ActCapabilities  = capabilityNames(true)
 )
 
 // actIntents sign, write or run something. They are never wirable (round 5b (c)); host acts run what
