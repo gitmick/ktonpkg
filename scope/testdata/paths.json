@@ -29,5 +29,10 @@
     {"pattern": "*.R", "path": "/a.R", "applies": false},
     {"pattern": "*.R", "path": "x/../a.R", "applies": false}
   ],
+  "lists": [
+    {"paths": [], "path": "any/where.txt", "applies": true},
+    {"paths": ["*.R", "*.csv"], "path": "a.csv", "applies": true},
+    {"paths": ["*.R", "*.csv"], "path": "a.txt", "applies": false}
+  ],
   "refused": ["", ".", "..", "/a", "../a", "a/../b", "a//b", "a/", "./a", "a?.R", "[ab].R", "*.{R,Rmd}", "!a", "a\\b", "data/**.csv", "a**"]
 }
