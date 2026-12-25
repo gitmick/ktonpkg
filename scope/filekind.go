@@ -14,7 +14,8 @@ import (
 // made it. Two files with the same bytes are one node and two subjects.
 //
 // A file has no type, so a when narrows it by paths: patterns over the path in the checkout. Without
-// paths it is every file. The rule is small on purpose, because every host has to give the same
+// paths, or with an empty list, it is every file. Compose does not check that a subject fits a
+// composition's subject, for no kind; a host asks MatchesPath before it offers an entry. The rule is small on purpose, because every host has to give the same
 // answer (testdata/paths.json holds the cases):
 //   - a pattern without a / is matched against the file's name, in any folder: "*.R";
 //   - a pattern with a / is matched against the whole path from the checkout's root: "scripts/*.R";

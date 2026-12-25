@@ -14,6 +14,11 @@ func TestWhen_PathsSayWhichFiles(t *testing.T) {
 			Pattern, Path string
 			Applies       bool
 		}
+		Lists []struct {
+			Paths   []string
+			Path    string
+			Applies bool
+		}
 		Refused []string
 	}
 	b, err := os.ReadFile("testdata/paths.json")
@@ -30,6 +35,14 @@ func TestWhen_PathsSayWhichFiles(t *testing.T) {
 		}
 		if got := w.MatchesPath(c.Path); got != c.Applies {
 			t.Errorf("%q on %q: %v, want %v", c.Pattern, c.Path, got, c.Applies)
+		}
+	}
+	if len(cases.Lists) == 0 {
+		t.Error("no cases for lists")
+	}
+	for _, c := range cases.Lists {
+		if got := (When{Kind: KindFile, Paths: c.Paths}).MatchesPath(c.Path); got != c.Applies {
+			t.Errorf("%q on %q: %v, want %v", c.Paths, c.Path, got, c.Applies)
 		}
 	}
 	for _, p := range cases.Refused {
@@ -91,6 +104,20 @@ func TestBuild_TheFileKind(t *testing.T) {
 		if _, err := buildUI(t, c.edit); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: want a refusal with %q, got %v", c.name, c.want, err)
 		}
+	}
+}
+
+// Every slot but the four about files refuses a when of kind file (kton-review, PR 28).
+func TestBuild_OnlyTheFileSlotsTakeAFile(t *testing.T) {
+	for _, s := range Slots {
+		t.Run(s, func(t *testing.T) {
+			t.Parallel()
+			_, err := buildUI(t, map[string]string{"ui/tile.json": `{"slot":"` + s + `","label":"x","when":{"kind":"file"}}`})
+			refused := err != nil && strings.Contains(err.Error(), "slot "+s+" is not about a file")
+			if refused == has([]string{"explorer-item", "editor-action", "panel-view", "drop-target"}, s) {
+				t.Errorf("refused %v: %v", refused, err)
+			}
+		})
 	}
 }
 
