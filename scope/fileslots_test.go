@@ -136,3 +136,19 @@ func TestFileSlots_AnActMayAlsoStandOnRows(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The example at DropValue: one act, one entry per kind of drop, a literal hole that says which.
+func TestFileSlots_OneEntryPerKindOfDrop(t *testing.T) {
+	entry := func(accepts, kind string) string {
+		return `{"slot":"drop-target","label":"Take in","accepts":["` + accepts + `"],
+			"act":{"intent":"host","id":"take-in","kind":"plain","holes":{"from":"drop.value","kind":"` + kind + `"}}}`
+	}
+	r, err := buildUI(t, slotFiles(map[string]string{"ui/fetch-drop.json": entry("link", "link"), "ui/fetch-file.json": entry("outside-file", "file")}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui, _ := r.UIEntries()
+	if ui["fetch-drop"].Act.Holes["kind"] != "link" || ui["fetch-file"].Act.Holes["kind"] != "file" {
+		t.Errorf("the literal holes: %v, %v", ui["fetch-drop"].Act, ui["fetch-file"].Act)
+	}
+}

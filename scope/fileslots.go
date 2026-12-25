@@ -33,15 +33,28 @@ var fileSlots = []string{SlotExplorerItem, SlotEditorAction, SlotPanelView, Slot
 
 // MarksShape is what an explorer-item's list gives at least, as projected variables of its query or
 // columns of its host source: one row per marked file, ?path its path in the checkout and ?badge a
-// short mark. It may also give MarksOptional. One list answers for all files, so its query is not
-// bound to a file.
+// mark of at most MaxBadge characters. It may also give MarksOptional: ?colour one of MarkColours,
+// and ?tooltip a text. One list answers for all files, so its query is not bound to a file.
+//
+// The values are known only when the list is read, so the build does not check them and the host does
+// (ui-shell, 25.12.): a longer badge goes into the tooltip and not into the mark; an unknown
+// colour is shown as none; a row is not shown when its path is absolute, has a .. or is outside
+// the entry's when (MatchesPath).
 var (
 	MarksShape    = []string{"path", "badge"}
 	MarksOptional = []string{"colour", "tooltip"}
 )
 
+// MaxBadge is how many characters of a badge a host shows; an editor's file mark has room for two.
+const MaxBadge = 2
+
+// MarkColours are the values of a mark's colour, by meaning: the host picks the theme's colour for each.
+var MarkColours = []string{"ok", "attention", "problem", "muted"}
+
 // SetupCheckShape is the column a setup-step's check gives at least: one row per problem, as a
-// claim-check does. No row means that the step is done. It may also give a column detail.
+// claim-check does. No row means that the step is done. It may also give a column detail. The fix is
+// for the step as a whole and gets no value of a row, so a check whose problems need different fixes
+// is several steps.
 var SetupCheckShape = []string{"problem"}
 
 // What a drop-target accepts: a file of the checkout, a file from outside it, or a link.
@@ -57,6 +70,17 @@ var DropKinds = []string{DropFile, DropOutside, DropLink}
 // DropValue is the hole source of what was dropped: a file's path in the checkout, the path of a file
 // from outside, or the link's address. The same value fills it when the act is started without a
 // drop and the shell asks for the path or the address.
+//
+// What the host keeps to (ui-shell, 25.12.): a link is an http or https address and an outside file
+// an absolute path, nothing else. No value may reach the command as an option: a path in the
+// checkout that begins with - is passed as ./-…, in drop.value and in subject.path. Several files
+// dropped at once are listed and asked for once, and the act runs once per file, one after the other.
+//
+// The command cannot tell from the value which kind it got. Where that matters, write one entry per
+// kind, with the same act and a literal hole:
+//
+//	{"slot":"drop-target", …, "accepts":["link"], "act":{…,"id":"take-in","holes":{"from":"drop.value","kind":"link"}}}
+//	{"slot":"drop-target", …, "accepts":["outside-file"], "act":{…,"id":"take-in","holes":{"from":"drop.value","kind":"file"}}}
 const DropValue = "drop.value"
 
 // fileValues are the hole sources of an act on a file, besides a literal.
