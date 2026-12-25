@@ -152,3 +152,47 @@ func TestFileSlots_OneEntryPerKindOfDrop(t *testing.T) {
 		t.Errorf("the literal holes: %v, %v", ui["fetch-drop"].Act, ui["fetch-file"].Act)
 	}
 }
+
+// kton-review on PR 29: the entry beside a drop has to do the same, not only name the same act.
+func TestFileSlots_ADropDoesWhatTheMenuDoes(t *testing.T) {
+	in := func(file, old, new string) map[string]string {
+		f := slotFiles(nil)[file]
+		if !strings.Contains(f, old) {
+			t.Fatalf("%s has no %q", file, old)
+		}
+		return slotFiles(map[string]string{file: strings.Replace(f, old, new, 1)})
+	}
+	mode := func(m string) string { return `{"file":"subject.path","mode":"` + m + `"}` }
+	two := in("ui/base-editor.json", `{"file":"subject.path"}`, mode("keep"))
+	two["ui/base-menu.json"] = strings.Replace(two["ui/base-menu.json"], `{"file":"subject.path"}`, mode("keep"), 1)
+	two["ui/base-drop.json"] = strings.Replace(two["ui/base-drop.json"], `{"file":"drop.value"}`, `{"file":"drop.value","mode":"delete"}`, 1)
+	for _, c := range []struct {
+		name string
+		edit map[string]string
+		want string
+	}{
+		{"a drop with another literal than the menu", two, "with the same holes"},
+		{"a menu entry on one fixed file", in("ui/base-menu.json", "subject.path", "README.md"), `accepts "*.csv", which no explorer-item or editor-action entry`},
+		{"one id, confirm in one place", in("ui/base-editor.json", `"kind":"plain"`, `"kind":"plain","confirm":true`), `the host act "base-on" is declared differently`},
+		{"a file or a link has no subject", in("ui/base-drop.json", `"accepts":["file"],"act":{"intent":"host","id":"base-on","kind":"plain","holes":{"file":"drop.value"}}`,
+			`"accepts":["file","link"],"act":{"intent":"host","id":"base-on","kind":"plain","holes":{"file":"subject.path"}}`), `"subject.path" is not a value here`},
+		{"a setup step has no identity", in("ui/setup.json", `"confirm":true`, `"holes":{"me":"identity.name"}`), `"identity.name" is not a value here`},
+		{"a panel-view input a file does not have", slotFiles(map[string]string{"queries/pv.rq": "SELECT ?s WHERE { ?s ?p $f }\n",
+			"ui/story.json": `{"slot":"panel-view","label":"S","when":{"kind":"file"},"viewer":"preview","query":"pv","inputs":{"f":"subject.claim"}}`}), "which a file does not have"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := buildUI(t, c.edit); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("want a refusal with %q, got %v", c.want, err)
+			}
+		})
+	}
+	// The editor's entry alone is enough for a drop, and * and ** are every file.
+	for _, every := range []string{"*", "**"} {
+		only := slotFiles(map[string]string{"ui/base-editor.json": `{"slot":"editor-action","label":"B","when":{"kind":"file","paths":["` + every + `"]},"act":` + baseOnAct + `}`})
+		delete(only, "ui/base-menu.json")
+		if _, err := buildUI(t, only); err != nil {
+			t.Errorf("%s must build: %v", every, err)
+		}
+	}
+}

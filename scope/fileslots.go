@@ -72,8 +72,9 @@ var DropKinds = []string{DropFile, DropOutside, DropLink}
 // drop and the shell asks for the path or the address.
 //
 // What the host keeps to (ui-shell, 25.12.): a link is an http or https address and an outside file
-// an absolute path, nothing else. No value may reach the command as an option: a path in the
-// checkout that begins with - is passed as ./-…, in drop.value and in subject.path. Several files
+// an absolute path, nothing else. No value may reach the command as an option: where an act's hole
+// takes a path in the checkout that begins with -, from drop.value or subject.path, the host passes it as
+// ./-…. A view or a query gets the plain path, because records hold it that way. Several files
 // dropped at once are listed and asked for once, and the act runs once per file, one after the other.
 //
 // The command cannot tell from the value which kind it got. Where that matters, write one entry per
@@ -85,6 +86,9 @@ const DropValue = "drop.value"
 
 // fileValues are the hole sources of an act on a file, besides a literal.
 var fileValues = []string{"subject.path", "subject.id", "subject.iri", "identity.name"}
+
+// notOfAFile are the shell values a file never has.
+var notOfAFile = []string{"subject.claim", "subject.type", "subject.scope"}
 
 // fileSlotProblems checks what source, act and accepts mean in an entry, and that no other slot has
 // them.
@@ -143,6 +147,11 @@ func (p *uiPackage) fileSlotProblems(e UIEntry) []string {
 		refuse("ray", "control", "source", "act", "accepts")
 		if e.Viewer == "" && e.Composition == "" {
 			add("slot panel-view needs a viewer or composition")
+		}
+		for _, k := range sortedKeys(e.Inputs) {
+			if v := e.Inputs[k]; has(notOfAFile, v) {
+				add("input %s binds %s, which a file does not have", k, v)
+			}
 		}
 		if c, ok := p.compositions[e.Composition]; ok && c.Subject != nil && c.Subject.Kind != KindFile {
 			add("slot panel-view shows a file; the composition %q is about a %s", e.Composition, c.Subject.Kind)
@@ -259,8 +268,9 @@ func entryActProblems(a *Act, values []string) []string {
 }
 
 // dropProblems refuses a drop that is the only way to an act (ADR-041 section 6): for the files of the
-// checkout a drop-target takes, an explorer-item or editor-action entry names the same act. That entry
-// has to apply to the same files: it has no paths, or among them each of the drop's. For a link or a
+// checkout a drop-target takes, an explorer-item or editor-action entry names the same act with the
+// same holes, since another literal is another thing to do. That entry has to apply to the same files:
+// to every file, or among its paths is each of the drop's. For a link or a
 // file from outside the shell offers the act itself and asks for the address or the path.
 func dropProblems(ui map[string]UIEntry) []string {
 	var out []string
@@ -273,17 +283,17 @@ func dropProblems(ui map[string]UIEntry) []string {
 		paths := map[string]bool{}
 		for _, m := range sortedKeys(ui) {
 			e := ui[m]
-			if (e.Slot != SlotExplorerItem && e.Slot != SlotEditorAction) || e.Act == nil || e.Act.ID != d.Act.ID || e.When == nil {
+			if (e.Slot != SlotExplorerItem && e.Slot != SlotEditorAction) || e.Act == nil || e.Act.ID != d.Act.ID || e.When == nil || !sameHoles(*e.Act, *d.Act) {
 				continue
 			}
 			found = true
-			all = all || len(e.When.Paths) == 0
+			all = all || len(e.When.Paths) == 0 || has(e.When.Paths, "*") || has(e.When.Paths, "**")
 			for _, pat := range e.When.Paths {
 				paths[pat] = true
 			}
 		}
 		if !found {
-			out = append(out, fmt.Sprintf("ui %q: a drop is never the only way: no explorer-item or editor-action entry names the act %q", n, d.Act.ID))
+			out = append(out, fmt.Sprintf("ui %q: a drop is never the only way: no explorer-item or editor-action entry names the act %q with the same holes", n, d.Act.ID))
 			continue
 		}
 		if all {
@@ -300,6 +310,23 @@ func dropProblems(ui map[string]UIEntry) []string {
 		}
 	}
 	return out
+}
+
+// sameHoles says that two acts fill their holes alike: the same literals and the same values, where a
+// dropped file's drop.value is its subject.path.
+func sameHoles(a, b Act) bool {
+	gets := func(v string) string {
+		if v == DropValue {
+			return "subject.path"
+		}
+		return v
+	}
+	for k, v := range a.Holes {
+		if w, ok := b.Holes[k]; !ok || gets(v) != gets(w) {
+			return false
+		}
+	}
+	return len(a.Holes) == len(b.Holes)
 }
 
 // sameActProblems says where one act id stands for two acts. Entries and the uses of a composition fill
