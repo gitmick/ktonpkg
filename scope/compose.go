@@ -33,6 +33,8 @@ type ComposeRequest struct {
 }
 
 // Subject is what a composition is about. IRI is required; the rest is given when the host knows it.
+// A file (kind file) is its path in the checkout and the hash of its bytes, Path and ID, both
+// required; its IRI is the node of those bytes and may be left out (filekind.go).
 type Subject struct {
 	IRI        string `json:"iri"`
 	ID         string `json:"id,omitempty"`    // its content id
@@ -42,6 +44,7 @@ type Subject struct {
 	Type       string `json:"type,omitempty"`
 	Identifier string `json:"identifier,omitempty"` // a report's document id (report-v2 document.id)
 	Title      string `json:"title,omitempty"`
+	Path       string `json:"path,omitempty"` // a file's path in the checkout
 }
 
 // Need is a query Compose needs answered before it can expand an every.
@@ -198,6 +201,10 @@ func refuse(code, format string, args ...any) error {
 
 // Compose builds the composed tree, or says which queries it needs answered first.
 func Compose(req ComposeRequest) (*Composed, []Need, error) {
+	var err error
+	if req.Subject, err = fileSubject(req.Subject); err != nil {
+		return nil, nil, err
+	}
 	if req.Subject.IRI == "" {
 		return nil, nil, refuse("subject", "the subject needs an iri")
 	}
@@ -216,7 +223,7 @@ func Compose(req ComposeRequest) (*Composed, []Need, error) {
 	}
 	x.out.Subject = sub
 	root := &subjectRef{iri: &Term{Type: "uri", Value: sub.IRI}, s: sub}
-	err := x.composition(req.Package, Ref{Name: req.Composition}, req.Params, frameAt{
+	err = x.composition(req.Package, Ref{Name: req.Composition}, req.Params, frameAt{
 		depth: 1, level: 1, subject: root, state: req.State})
 	if err != nil {
 		return nil, nil, err
@@ -1040,6 +1047,8 @@ func (x *composer) source(f *frame, src string, sc scope) (Term, string, error) 
 		return known(src, s.s.Kind)
 	case "subject.type":
 		return known(src, s.s.Type)
+	case "subject.path":
+		return known(src, s.s.Path)
 	case "part.id":
 		if sc.partID == "" {
 			return Term{}, "", fmt.Errorf("part.id outside a part")

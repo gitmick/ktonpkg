@@ -1,0 +1,33 @@
+{
+  "about": "Which files a when of kind file applies to (scope/filekind.go). A host that is not Go runs the same cases.",
+  "match": [
+    {"pattern": "*.R", "path": "a.R", "applies": true},
+    {"pattern": "*.R", "path": "scripts/deep/a.R", "applies": true},
+    {"pattern": "*.R", "path": "a.r", "applies": false},
+    {"pattern": "*.R", "path": "a.Rmd", "applies": false},
+    {"pattern": "*.R", "path": "x.R/data.csv", "applies": false},
+    {"pattern": "Makefile", "path": "sub/Makefile", "applies": true},
+    {"pattern": "*", "path": "sub/.hidden", "applies": true},
+    {"pattern": "run*.*.lst", "path": "run1.a.b.lst", "applies": true},
+    {"pattern": "ab*ba", "path": "aba", "applies": false},
+    {"pattern": "a*b*c", "path": "a-b-b-c", "applies": true},
+    {"pattern": "a*b*c", "path": "acb", "applies": false},
+    {"pattern": "a.c", "path": "abc", "applies": false},
+    {"pattern": "scripts/*.R", "path": "scripts/a.R", "applies": true},
+    {"pattern": "scripts/*.R", "path": "scripts/deep/a.R", "applies": false},
+    {"pattern": "scripts/*.R", "path": "x/scripts/a.R", "applies": false},
+    {"pattern": "data/**/*.csv", "path": "data/a.csv", "applies": true},
+    {"pattern": "data/**/*.csv", "path": "data/x/y/a.csv", "applies": true},
+    {"pattern": "data/**/*.csv", "path": "other/data/a.csv", "applies": false},
+    {"pattern": "data/**", "path": "data/x/y", "applies": true},
+    {"pattern": "data/**", "path": "database/x", "applies": false},
+    {"pattern": "data/**", "path": "data", "applies": true},
+    {"pattern": "**/model/*.ctl", "path": "model/a.ctl", "applies": true},
+    {"pattern": "**/model/**/a.ctl", "path": "x/model/y/z/a.ctl", "applies": true},
+    {"pattern": "**", "path": "a/b/c", "applies": true},
+    {"pattern": "*.R", "path": "../a.R", "applies": false},
+    {"pattern": "*.R", "path": "/a.R", "applies": false},
+    {"pattern": "*.R", "path": "x/../a.R", "applies": false}
+  ],
+  "refused": ["", ".", "..", "/a", "../a", "a/../b", "a//b", "a/", "./a", "a?.R", "[ab].R", "*.{R,Rmd}", "!a", "a\\b", "data/**.csv", "a**"]
+}
