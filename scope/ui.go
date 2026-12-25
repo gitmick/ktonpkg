@@ -94,10 +94,12 @@ var CompositionKinds = []string{"view", "report", "deck", "page"}
 // MaxDepth is how deep compositions may nest.
 const MaxDepth = 8
 
-// When says which subjects an entry applies to.
+// When says which subjects an entry applies to. A claim, a foton or a scope is narrowed by its type; a
+// file has none and is narrowed by paths instead (filekind.go).
 type When struct {
-	Kind string `json:"kind"`
-	Type string `json:"type,omitempty"`
+	Kind  string   `json:"kind"`
+	Type  string   `json:"type,omitempty"`
+	Paths []string `json:"paths,omitempty"`
 }
 
 // UIEntry is one C2 slot entry.
@@ -866,14 +868,15 @@ func (r *Revision) ViewerTreeProblems(viewer string, files map[string][]byte) []
 	return out
 }
 
-// whenProblems checks a when or a subject: the kind is one of claim, foton, scope; a type is a full
-// IRI or a CURIE whose prefix the package's aliases.json declares.
+// whenProblems checks a when or a subject: the kind is one of SubjectKinds; a type is a full IRI or a
+// CURIE whose prefix the package's aliases.json declares; a file has paths and no type.
 func (p *uiPackage) whenProblems(w *When, what string) []string {
 	var out []string
-	if !has([]string{"claim", "foton", "scope"}, w.Kind) {
-		out = append(out, fmt.Sprintf("%s kind %q is not one of claim, foton, scope", what, w.Kind))
+	if !has(SubjectKinds, w.Kind) {
+		out = append(out, fmt.Sprintf("%s kind %q is not one of %s", what, w.Kind, strings.Join(SubjectKinds, ", ")))
 	}
-	if w.Type != "" {
+	out = append(out, prefix(what+" ", w.pathsProblems())...)
+	if w.Type != "" && w.Kind != KindFile {
 		if msg := p.typeProblem(w.Type); msg != "" {
 			out = append(out, fmt.Sprintf("%s type %s", what, msg))
 		}
@@ -947,6 +950,9 @@ func (p *uiPackage) entryProblems(e UIEntry) []string {
 	}
 	if e.When != nil {
 		out = append(out, p.whenProblems(e.When, "when")...)
+		if e.When.Kind == KindFile && has(Slots, e.Slot) {
+			add("slot %s is not about a file", e.Slot)
+		}
 	}
 	if e.Query != "" {
 		if _, ok := p.queries[e.Query]; !ok {
