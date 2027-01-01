@@ -323,6 +323,9 @@ func (r *Revision) Ray() (*ktonpkg.Ray, error) {
 			s.Protocol.Tool = str(f.Protocol.Descriptor["tool"])
 		}
 		s.Protocol.Image = str(f.Protocol.Descriptor["image"])
+		if f.Protocol.Kind != ktonpkg.KindImprove { // the default is left out, as a source leaves it out
+			s.Protocol.Kind = f.Protocol.Kind
+		}
 		if n := stepNotes[st.ID]; n != nil {
 			s.Parent = str(n["parent"])
 			if vs, ok := n["verifies"].([]any); ok {

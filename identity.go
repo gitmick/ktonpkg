@@ -60,7 +60,11 @@ func (r *Ray) Foton(stepID string, bindings Bindings, upstream map[string]string
 	if err != nil {
 		return nil, err
 	}
-	f.Protocol = core.Protocol{Kind: "improve.tool", Ref: ref, Descriptor: d}
+	kind, err := s.Protocol.EffectiveKind()
+	if err != nil {
+		return nil, fmt.Errorf("step %s: %w", stepID, err)
+	}
+	f.Protocol = core.Protocol{Kind: kind, Ref: ref, Descriptor: d}
 	return f, nil
 }
 
