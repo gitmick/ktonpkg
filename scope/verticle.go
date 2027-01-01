@@ -55,6 +55,10 @@ type Control struct {
 	Say     Say             `json:"say"`
 	About   json.RawMessage `json:"about,omitempty"`
 	Input   json.RawMessage `json:"input,omitempty"` // JSON Schema, an object at the top
+	// Outcomes says which value of the input's outcome does what a host treats apart, by OutcomeActs:
+	// {"reject": "<const>", "own-answer": "<const>"}. Each value is one of the oneOf consts of
+	// input.properties.outcome. Only a decision has outcomes.
+	Outcomes map[string]string `json:"outcomes,omitempty"`
 }
 
 // sessionOnly are the fields a control may not declare: the signer and scope are the session's.
@@ -228,6 +232,9 @@ func (r *Revision) VerticleProblems() []string {
 		}
 		if c.Meaning != "" && !has(Meanings, c.Meaning) {
 			add("control %q: meaning %q is not one of %s", n, c.Meaning, strings.Join(Meanings, ", "))
+		}
+		for _, p := range c.outcomeProblems() {
+			add("control %q: %s", n, p)
 		}
 		for _, t := range says {
 			var tpl map[string]json.RawMessage
