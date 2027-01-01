@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -36,17 +37,12 @@ func TestToolSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := func(member, out string) string {
-		ctl, _ := os.ReadFile(filepath.Join(src, "members/theo-run1/run1.ctl"))
-		data, _ := os.ReadFile(filepath.Join(src, "members/theo-run1/nm_data.csv"))
-		body := []byte("stand-in " + out + "\n")
-		p := filepath.Join(root, member, out)
+	add := func(cmd string, inputs []foton.FileSpec, out string, body []byte) string {
+		p := filepath.Join(root, out)
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, body, 0o644)
-		spec := foton.Spec{Protocol: &foton.ProtocolSpec{Kind: "script", Descriptor: map[string]any{"cmd": "nmfe75 run1.ctl " + out}},
-			Inputs:  []foton.FileSpec{{Path: "run1.ctl", Hash: core.HashBytes(ctl)}, {Path: "nm_data.csv", Hash: core.HashBytes(data)}},
-			Outputs: []foton.FileSpec{{Path: member + "/" + out, Hash: core.HashBytes(body)}}}
-		env, _, err := foton.SignWith(spec, priv)
+		env, _, err := foton.SignWith(foton.Spec{Protocol: &foton.ProtocolSpec{Kind: "script", Descriptor: map[string]any{"cmd": cmd}},
+			Inputs: inputs, Outputs: []foton.FileSpec{{Path: out, Hash: core.HashBytes(body)}}}, priv)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,8 +52,16 @@ func TestToolSource(t *testing.T) {
 		}
 		return id
 	}
+	run := func(member, out string) string {
+		ctl, _ := os.ReadFile(filepath.Join(src, "members/theo-run1/run1.ctl"))
+		data, _ := os.ReadFile(filepath.Join(src, "members/theo-run1/nm_data.csv"))
+		return add("nmfe75 run1.ctl "+out, []foton.FileSpec{{Path: "run1.ctl", Hash: core.HashBytes(ctl)}, {Path: "nm_data.csv", Hash: core.HashBytes(data)}},
+			member+"/"+out, []byte("stand-in "+out+"\n"))
+	}
 	runs := scope.ReferenceRuns{Registry: reg, Root: root, Pub: pubFile, ByMember: map[string]string{
-		"theo-run1": run("theo-run1", "run1.lst")}}
+		"theo-run1": run("theo-run1", "run1.lst"),
+		"theo-run1.normalize": add("sh normalize-nonmem.sh in normalized", []foton.FileSpec{{Path: path.Base(nonmem.ScriptPath), Hash: core.HashBytes(nonmem.Script)},
+			{Path: "in", Hash: core.HashBytes([]byte("stand-in run1.lst\n"))}}, "theo-run1/normalized", []byte("normalised\n"))}}
 	_, key, _ := ed25519.GenerateKey(nil)
 	_, rev, err := scope.BuildTool(filepath.Join(dir, "pkg"), "7.5.1", src, runs, key, scope.Options{})
 	if err != nil {
@@ -68,9 +72,16 @@ func TestToolSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref, _ := nonmem.Ref()
-	if spec.Normalizer != ref {
-		t.Fatalf("the normaliser is %s, spectra/nonmem's is %s", spec.Normalizer, ref)
+	ray, err := rev.Ray()
+	if err != nil {
+		t.Fatal(err)
+	}
+	norm, err := ray.Foton("theo-run1.normalize", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref, _ := nonmem.Ref(); norm.Protocol.Ref != ref || spec.Normalizer != "" {
+		t.Fatalf("the normaliser is %s, spectra/nonmem's is %s (spectrum: %q)", norm.Protocol.Ref, ref, spec.Normalizer)
 	}
 	if spec.Spectrum != nonmem.Spectrum || len(spec.Members) != 1 {
 		t.Fatalf("spectrum: %+v", spec)

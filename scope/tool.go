@@ -69,15 +69,25 @@ type ToolMember struct {
 	Verifies []string `json:"verifies,omitempty"`
 	// Counter marks a counter-case: measured and carried, not a spectrum member.
 	Counter bool `json:"counter,omitempty"`
+	// Steps follow the member's run, each reading the output of the one before: after the tool-wide
+	// normaliser, if the tool has one, the member's own normaliser, then a comparator. The member's
+	// reference is what the last of them writes (toolchain.go).
+	Steps []ToolNormalizer `json:"steps,omitempty"`
 }
 
-// ToolNormalizer is the normaliser: a step with a hole for the output it normalises.
+// ToolNormalizer is a step that reads one output under Hole and writes Output. As ToolSource.Normalizer
+// it is the tool-wide normaliser, which follows every member's run; in ToolMember.Steps it is a
+// normaliser or a comparator of that member. Which of the two it is, the format does not say: a
+// claim about the step does (kton-cockpit's tools@1).
 type ToolNormalizer struct {
-	ID        string `json:"id"`
-	File      string `json:"file"`
-	Hole      string `json:"hole"`
-	Output    string `json:"output"`
-	Rationale string `json:"rationale,omitempty"`
+	ID     string `json:"id"`
+	File   string `json:"file"`
+	Hole   string `json:"hole"`
+	Output string `json:"output"`
+	// Inputs are further files the step reads, fixed in the package and staged beside File under their
+	// own names: a comparator's reference and its tolerances.
+	Inputs    []string `json:"inputs,omitempty"`
+	Rationale string   `json:"rationale,omitempty"`
 	// Image and Command run the normaliser somewhere other than the tool: a NONMEM output is
 	// normalised by a shell script in pinned busybox, not by nmfe75. Both or neither; without them it
 	// runs in the tool's image under the tool's command frame. The hole and the output are appended
@@ -102,7 +112,8 @@ type ToolBuild struct {
 }
 
 // ReferenceRuns are the measured runs of the members: a plankton registry, the folder their output
-// paths are relative to, the signer's public key (hex file), and member name -> foton id.
+// paths are relative to, the signer's public key (hex file), and member name -> foton id. The run of a
+// step that follows a member is under the step's id in the ray, <member>.<step> (ToolStepID).
 type ReferenceRuns struct {
 	Registry string
 	Root     string
@@ -154,14 +165,6 @@ func LoadToolSource(src string) (*ToolSource, error) {
 	if len(s.Members) == 0 {
 		probs = append(probs, "no members")
 	}
-	if n := s.Normalizer; n != nil && (n.Image != "" || n.Command != "") {
-		if !pinnedImage.MatchString(n.Image) {
-			probs = append(probs, fmt.Sprintf("normalizer image %q is not oci://<repo>@sha256:<hex>", n.Image))
-		}
-		if !strings.Contains(n.Command, "<command-file>") {
-			probs = append(probs, "normalizer command does not name <command-file>")
-		}
-	}
 	if len(s.Programs) == 0 {
 		probs = append(probs, "no programs (the argv[0]s the tool serves)")
 	}
@@ -181,13 +184,12 @@ func LoadToolSource(src string) (*ToolSource, error) {
 		seen[m.Name] = true
 	}
 	if n := s.Normalizer; n != nil {
-		if n.ID == "" || n.File == "" || n.Hole == "" || n.Output == "" {
-			probs = append(probs, "normalizer needs id, file, hole and output")
-		}
+		probs = append(probs, n.problems("normalizer")...)
 		if seen[n.ID] {
 			probs = append(probs, fmt.Sprintf("normalizer id %q is also a member", n.ID))
 		}
 	}
+	probs = append(probs, s.stepProblems(seen)...)
 	if s.Improve != nil && (s.Improve.Instance == "" || s.Improve.ToolType == "") {
 		probs = append(probs, "improve needs instance and toolType")
 	}
@@ -243,25 +245,15 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 		ray.Steps = append(ray.Steps, ktonpkg.Step{ID: m.Name, Label: "Member " + m.Name,
 			Protocol: ktonpkg.Protocol{Image: s.Image, Command: &ktonpkg.Command{Args: s.Command}},
 			Inputs:   inputs, Outputs: []string{m.Output}, Verifies: verifies})
-	}
-	if n := s.Normalizer; n != nil {
-		body, err := read(n.File)
-		if err != nil {
-			return nil, nil, fmt.Errorf("normalizer: %w", err)
+		prev, out := m.Name, m.Output
+		for _, n := range s.chain(m) {
+			st, err := s.chainStep(m, n, prev, out, read, bodies)
+			if err != nil {
+				return nil, nil, err
+			}
+			ray.Steps = append(ray.Steps, *st)
+			prev, out = st.ID, n.Output
 		}
-		h := core.HashBytes(body)
-		bodies[h] = body
-		image, frame := s.Image, s.Command
-		if n.Image != "" {
-			image, frame = n.Image, n.Command
-		}
-		ray.Steps = append(ray.Steps, ktonpkg.Step{ID: n.ID, Label: "Normalizer", Rationale: n.Rationale,
-			Protocol: ktonpkg.Protocol{Image: image, Command: &ktonpkg.Command{Args: frame + "\n" + n.Hole + "\n" + n.Output}},
-			Inputs: []ktonpkg.Input{{Slot: path.Base(n.File), Path: n.File, Hash: h, Variable: "command-file"},
-				{Slot: n.Hole, From: ktonpkg.FromHole + n.Hole}},
-			Outputs: []string{n.Output}})
-		ray.Holes = append(ray.Holes, ktonpkg.Hole{Name: n.Hole, Step: n.ID, Slot: n.Hole, Type: ktonpkg.HoleFile,
-			Required: true, Description: "the output to normalise"})
 	}
 	measured, err := loadRuns(s, runs)
 	if err != nil {
@@ -317,29 +309,32 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 	}
 	spec := ktonpkg.Spectrum{Spectrum: spectrumName, Of: s.Of}
 	for _, m := range s.Members {
-		run, ok := measured[m.Name]
-		if !ok {
+		if _, ok := measured[m.Name]; !ok {
 			continue // a counter-case without a run (loadRuns refused a member without one)
 		}
-		if _, err := r.AddRun(run.env, run.pub, RunReference, map[string]any{"step": m.Name, "member": m.Name,
-			"counter": m.Counter}, run.outputs); err != nil {
-			return nil, nil, fmt.Errorf("member %s: %w", m.Name, err)
+		var last *measuredRun
+		for _, id := range s.stepIDs(m) {
+			last = measured[id]
+			if _, err := r.AddRun(last.env, last.pub, RunReference, map[string]any{"step": id, "member": m.Name,
+				"counter": m.Counter}, last.outputs); err != nil {
+				return nil, nil, fmt.Errorf("member %s: %w", m.Name, err)
+			}
 		}
 		if !m.Counter {
-			spec.Members = append(spec.Members, ktonpkg.SpectrumMember{Name: m.Name, Output: run.output})
+			spec.Members = append(spec.Members, ktonpkg.SpectrumMember{Name: m.Name, Output: last.output})
 		}
 	}
+	facts := toolFacts{Programs: s.Programs, Hidden: s.Hidden, Command: s.Command}
 	if s.Normalizer != nil {
-		f, err := ray.Foton(s.Normalizer.ID, nil, nil)
-		if err != nil {
+		// Every member's tool-wide step is the same potential: what fills its hole is not part of it.
+		if facts.Normalizer, err = ray.FotonID(ToolStepID(s.Members[0].Name, s.Normalizer.ID), nil, nil); err != nil {
 			return nil, nil, err
 		}
-		spec.Normalizer = f.Protocol.Ref
 	}
 	if err := addJSON(r, RoleSpectrum, spec, map[string]any{"spectrum": mustID(spec)}); err != nil {
 		return nil, nil, err
 	}
-	if err := addJSON(r, RoleTool, toolFacts{Programs: s.Programs, Hidden: s.Hidden, Command: s.Command},
+	if err := addJSON(r, RoleTool, facts,
 		map[string]any{"name": "tool.json"}); err != nil {
 		return nil, nil, err
 	}
@@ -395,6 +390,8 @@ type toolFacts struct {
 	Programs []string       `json:"programs"`
 	Hidden   []HiddenConfig `json:"hidden,omitempty"`
 	Command  string         `json:"command"`
+	// Normalizer is the potential id of the tool-wide normaliser.
+	Normalizer string `json:"normalizer,omitempty"`
 }
 
 // Programs are the argv[0]s the tool serves.
@@ -414,27 +411,65 @@ func (r *Revision) Hidden() ([]HiddenConfig, error) {
 // MemberCall is how one member runs: the argv with the command frame rendered (each <command-file>
 // replaced by its slot, <output> by the member's output, as nmfe75 <ctl> <lst> needs it), the files
 // staged beside it (slot -> hash) and the output it writes.
+//
+// Steps are all the steps of the member's ray in order, the run itself first. The output to compare
+// with the spectrum is the last one's: a backend that runs only the run of a member with further steps
+// gets a mismatch, never a false match.
 type MemberCall struct {
 	Argv   []string          `json:"argv"`
 	Inputs map[string]string `json:"inputs"`
 	Output string            `json:"output"`
 	Image  string            `json:"image"`
+	Steps  []StepCall        `json:"steps"`
 }
 
-// MemberInvocation renders the command frame for one member, so every backend reads it one way.
+// StepCall is how one step of a member's ray runs, as MemberCall says it for the run. Hole is the slot
+// the output of the step before is staged under, empty for the run; Inputs has the fixed files only.
+type StepCall struct {
+	ID     string            `json:"id"`
+	Argv   []string          `json:"argv"`
+	Inputs map[string]string `json:"inputs"`
+	Hole   string            `json:"hole,omitempty"`
+	Output string            `json:"output"`
+	Image  string            `json:"image"`
+}
+
+// MemberInvocation renders the command frame of each step of one member, so every backend reads it
+// one way.
 func (r *Revision) MemberInvocation(name string) (*MemberCall, error) {
 	ray, err := r.Ray()
 	if err != nil {
 		return nil, err
 	}
-	st := ray.Step(name)
-	if st == nil {
+	if ray.Step(name) == nil {
 		return nil, fmt.Errorf("no member %q", name)
 	}
-	inv := &MemberCall{Inputs: map[string]string{}, Image: st.Protocol.Image}
+	chains, probs := memberChains(ray)
+	if len(probs) > 0 {
+		return nil, fmt.Errorf("%s", strings.Join(probs, "; "))
+	}
+	chain := chains[name]
+	if chain == nil { // a step that follows a member, or the normaliser of an older revision
+		chain = []*ktonpkg.Step{ray.Step(name)}
+	}
+	inv := &MemberCall{}
+	for _, st := range chain {
+		inv.Steps = append(inv.Steps, stepCall(st))
+	}
+	run := inv.Steps[0]
+	inv.Argv, inv.Inputs, inv.Output, inv.Image = run.Argv, run.Inputs, run.Output, run.Image
+	return inv, nil
+}
+
+func stepCall(st *ktonpkg.Step) StepCall {
+	call := StepCall{ID: st.ID, Inputs: map[string]string{}, Image: st.Protocol.Image}
 	vars := map[string]string{}
 	for _, in := range st.Inputs {
-		inv.Inputs[in.Slot] = in.Hash
+		if _, _, ok := ktonpkg.ParseUpstream(in.From); ok {
+			call.Hole = in.Slot
+			continue
+		}
+		call.Inputs[in.Slot] = in.Hash
 		if in.Variable != "" {
 			vars[in.Variable] = in.Slot
 		}
@@ -452,13 +487,13 @@ func (r *Revision) MemberInvocation(name string) (*MemberCall, error) {
 					l = st.Outputs[0]
 				}
 			}
-			inv.Argv = append(inv.Argv, l)
+			call.Argv = append(call.Argv, l)
 		}
 	}
 	if len(st.Outputs) > 0 {
-		inv.Output = st.Outputs[0]
+		call.Output = st.Outputs[0]
 	}
-	return inv, nil
+	return call
 }
 
 // ReferenceRecords are the signed records of the revision's reference runs, for a backend to add to
@@ -472,9 +507,13 @@ func (r *Revision) ReferenceRecords() ([]core.Envelope, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(runs))
-	for id := range runs {
-		ids = append(ids, id)
+	seen := map[string]bool{}
+	var ids []string
+	for _, run := range runs {
+		if !seen[run.ID] {
+			ids = append(ids, run.ID)
+		}
+		seen[run.ID] = true
 	}
 	sort.Strings(ids)
 	var out []core.Envelope
@@ -512,34 +551,27 @@ func loadRuns(s *ToolSource, runs ReferenceRuns) (map[string]*measuredRun, error
 	}
 	known := map[string]bool{}
 	for _, m := range s.Members {
-		known[m.Name] = true
-		id, ok := runs.ByMember[m.Name]
-		if !ok {
-			if m.Counter {
+		var without []string
+		steps, outs := s.stepIDs(m), []string{m.Output}
+		for _, n := range s.chain(m) {
+			outs = append(outs, n.Output)
+		}
+		for i, step := range steps {
+			known[step] = true
+			id, ok := runs.ByMember[step]
+			if !ok {
+				without = append(without, step)
 				continue
 			}
-			return nil, fmt.Errorf("member %s has no reference run", m.Name)
-		}
-		env, ok := reg.Envelope(id)
-		if !ok {
-			return nil, fmt.Errorf("member %s: run %s is not in %s", m.Name, short(id), runs.Registry)
-		}
-		f, _ := reg.Foton(id)
-		run := &measuredRun{env: env, pub: pub, outputs: map[string][]byte{}}
-		for _, o := range f.Outputs {
-			body, err := os.ReadFile(filepath.Join(runs.Root, filepath.FromSlash(o.Path)))
+			run, err := loadRun(reg, pub, runs, step, id, outs[i])
 			if err != nil {
-				return nil, fmt.Errorf("member %s: %w", m.Name, err)
+				return nil, err
 			}
-			run.outputs[o.Path] = body
-			if path.Base(o.Path) == path.Base(m.Output) {
-				run.output = o.Hash
-			}
+			out[step] = run
 		}
-		if run.output == "" {
-			return nil, fmt.Errorf("member %s: run %s has no output %s", m.Name, short(id), m.Output)
+		if len(without) > 0 && !(m.Counter && len(without) == len(steps)) { // a counter-case may have no run at all
+			return nil, fmt.Errorf("member %s has no reference run of %s", m.Name, strings.Join(without, ", "))
 		}
-		out[m.Name] = run
 	}
 	for name := range runs.ByMember {
 		if !known[name] {
@@ -547,6 +579,30 @@ func loadRuns(s *ToolSource, runs ReferenceRuns) (map[string]*measuredRun, error
 		}
 	}
 	return out, nil
+}
+
+// loadRun reads the run id of one step with the bytes of its outputs; output is the step's own output.
+func loadRun(reg *pregistry.Registry, pub ed25519.PublicKey, runs ReferenceRuns, step, id, output string) (*measuredRun, error) {
+	env, ok := reg.Envelope(id)
+	if !ok {
+		return nil, fmt.Errorf("member %s: run %s is not in %s", step, short(id), runs.Registry)
+	}
+	f, _ := reg.Foton(id)
+	run := &measuredRun{env: env, pub: pub, outputs: map[string][]byte{}}
+	for _, o := range f.Outputs {
+		body, err := os.ReadFile(filepath.Join(runs.Root, filepath.FromSlash(o.Path)))
+		if err != nil {
+			return nil, fmt.Errorf("member %s: %w", step, err)
+		}
+		run.outputs[o.Path] = body
+		if path.Base(o.Path) == path.Base(output) {
+			run.output = o.Hash
+		}
+	}
+	if run.output == "" {
+		return nil, fmt.Errorf("member %s: run %s has no output %s", step, short(id), output)
+	}
+	return run, nil
 }
 
 // loadBuildRecord reads the signed record of the image build; one of its outputs must be the image's
@@ -729,23 +785,32 @@ func (r *Revision) ImproveDefaults() (*ImproveDefaults, error) {
 	return nil, nil
 }
 
-// referenceRuns are the revision's runs of kind reference: foton id -> member name, counter flag.
-func (r *Revision) referenceRuns() (map[string]map[string]any, error) {
-	runs, err := r.partsOf(RoleRun)
+// runClaim is one claim that a run is a part of the revision: the run's id and the claim's object.
+type runClaim struct {
+	ID     string
+	Object map[string]any
+}
+
+// referenceRuns are the revision's runs of kind reference, one entry per claim: two members whose runs
+// write the same bytes can share the run of the normaliser that follows.
+func (r *Revision) referenceRuns() ([]runClaim, error) {
+	claims, err := r.Claims()
 	if err != nil {
 		return nil, err
 	}
-	for id, o := range runs {
-		if str(o["kind"]) != RunReference {
-			delete(runs, id)
+	var out []runClaim
+	for _, c := range claims {
+		if v := value(c); c.Predicate == PartOf && str(v["role"]) == RoleRun && str(v["kind"]) == RunReference {
+			out = append(out, runClaim{c.Subject, v})
 		}
 	}
-	return runs, nil
+	return out, nil
 }
 
 // ToolProblems checks a tool revision beyond its structure: every step runs in an image pinned by
 // digest; there is a spectrum with members; each member's reference output is an output of a
-// reference run of this revision (measured, not laid in); the normaliser is a step of the ray; every
+// reference run of this revision (measured, not laid in); the reference runs of a member with further
+// steps follow one another; the normaliser an older revision names is a step of the ray; every
 // requirement a step verifies is a document of this revision; and a build run, if any, names the
 // image's digest. An empty answer means the revision is a qualifiable tool package.
 func (r *Revision) ToolProblems() []string {
@@ -781,7 +846,10 @@ func (r *Revision) ToolProblems() []string {
 		return append(out, err.Error())
 	}
 	measured := map[string]string{} // output hash -> member
-	for id, o := range runs {
+	runOf := map[string]string{}    // step -> its reference run
+	for _, run := range runs {
+		id, o := run.ID, run.Object
+		runOf[str(o["step"])] = id
 		f, ok := reg.Foton(id)
 		if !ok {
 			add("reference run %s is not in the package", short(id))
@@ -799,6 +867,7 @@ func (r *Revision) ToolProblems() []string {
 				add("member %s: reference %s is the output of no reference run in the package", m.Name, short(m.Output))
 			}
 		}
+		out = append(out, chainedReferenceProblems(reg, ray, spec, runOf)...)
 		if spec.Normalizer != "" {
 			found := false
 			for _, st := range ray.Steps {
@@ -909,9 +978,9 @@ func (r *Revision) Coverage(result *spectrum.Result) ([]RequirementCoverage, err
 		return nil, err
 	}
 	counter := map[string]bool{}
-	for _, o := range runs {
-		if b, _ := o["counter"].(bool); b {
-			counter[str(o["member"])] = true
+	for _, run := range runs {
+		if b, _ := run.Object["counter"].(bool); b {
+			counter[str(run.Object["member"])] = true
 		}
 	}
 	status := map[string]spectrum.Status{}
