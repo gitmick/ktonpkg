@@ -1,0 +1,54 @@
+name: release
+
+# A version tag gets a GitHub release with the scope binaries, so that nobody needs a Go toolchain to
+# run scope. What is built is in release/build.sh. The tests run first: a tag that fails them gets no
+# release.
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+# Every action is pinned by commit SHA.
+
+jobs:
+  scope:
+    name: test, build and release scope
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # go reads the version from the tag
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: vet and test
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: build
+        run: release/build.sh "$TAG" "$RUNNER_TEMP/dist"
+
+      - name: the binary runs
+        run: |
+          test "$("$RUNNER_TEMP/dist/scope-linux-amd64" classes)" = "$(go run ./cmd/scope classes)"
+
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # checkout leaves the tag pointing at the commit; the notes are in the tag itself
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git tag -l --format='%(contents)' "$TAG" > "$RUNNER_TEMP/notes"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes" "$RUNNER_TEMP"/dist/*
