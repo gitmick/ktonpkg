@@ -336,7 +336,17 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 		}
 		spec.Normalizer = f.Protocol.Ref
 	}
-	if err := addJSON(r, RoleSpectrum, spec, map[string]any{"spectrum": mustID(spec)}); err != nil {
+	// The spectrum part is stored in its canonical bytes, so the file's hash is the class id:
+	// whoever holds the file can name the class without re-encoding it.
+	canon, err := core.CanonValue(spec)
+	if err != nil {
+		return nil, nil, err
+	}
+	sh, err := p.PutBlob(canon)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := r.Claim(sh, PartOf, member(RoleSpectrum, map[string]any{"spectrum": sh})); err != nil {
 		return nil, nil, err
 	}
 	if err := addJSON(r, RoleTool, toolFacts{Programs: s.Programs, Hidden: s.Hidden, Command: s.Command},
@@ -651,14 +661,6 @@ func addJSON(r *Revision, role string, v any, extra map[string]any) error {
 	}
 	_, err = r.Claim(h, PartOf, member(role, extra))
 	return err
-}
-
-func mustID(s ktonpkg.Spectrum) string {
-	id, err := s.ID()
-	if err != nil {
-		panic(err)
-	}
-	return id
 }
 
 // partsOf are the revision's isPartOf claims of one role: subject (the part's hash or id) -> object.
