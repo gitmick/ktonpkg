@@ -41,6 +41,64 @@ const (
 // an outcome of reviewed or approved, not a meaning; verified waits for CAPA.
 var Meanings = []string{"created", "reviewed", "approved", "executed", "released", "trained-on", "delivered"}
 
+// What a decision's outcome can do that a host treats apart: turn the matter down, or give an answer
+// that is none of the options.
+const (
+	OutcomeReject    = "reject"
+	OutcomeOwnAnswer = "own-answer"
+)
+
+// OutcomeActs is the closed set of keys of Control.Outcomes.
+var OutcomeActs = []string{OutcomeReject, OutcomeOwnAnswer}
+
+// outcomeProblems checks Control.Outcomes: a decision, known keys, and each value one of the consts the
+// input offers as its outcome. Two keys on one value would leave a host two things to do.
+func (c Control) outcomeProblems() []string {
+	if c.Outcomes == nil {
+		return nil
+	}
+	var out []string
+	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	if c.EffectiveKind() != ControlDecision {
+		add("outcomes belong to a decision, not to a %s", c.EffectiveKind())
+	}
+	if len(c.Outcomes) == 0 {
+		add("outcomes is empty")
+	}
+	var in struct {
+		Properties map[string]struct {
+			OneOf []struct {
+				Const any `json:"const"`
+			} `json:"oneOf"`
+		} `json:"properties"`
+	}
+	_ = json.Unmarshal(c.Input, &in) // an unreadable input is reported as such, and offers nothing here
+	var consts []string
+	for _, o := range in.Properties["outcome"].OneOf {
+		if s, ok := o.Const.(string); ok && s != "" {
+			consts = append(consts, s)
+		}
+	}
+	by := map[string]string{}
+	for _, k := range sortedKeys(c.Outcomes) {
+		v := c.Outcomes[k]
+		if !has(OutcomeActs, k) {
+			add("outcomes: %q is not one of %s", k, strings.Join(OutcomeActs, ", "))
+			continue
+		}
+		switch {
+		case len(consts) == 0:
+			add("outcomes: %s is %q, but input.properties.outcome has no oneOf with a const", k, v)
+		case !has(consts, v):
+			add("outcomes: %s is %q, which input.properties.outcome does not offer (%s)", k, v, strings.Join(consts, ", "))
+		case by[v] != "":
+			add("outcomes: %s and %s are both %q", by[v], k, v)
+		}
+		by[v] = k
+	}
+	return out
+}
+
 // Kind is the control's kind, decision when it says none.
 func (c Control) EffectiveKind() string {
 	if c.Kind == "" {
