@@ -129,18 +129,12 @@ func (r *Revision) Invocations() ([]StepInvocation, *NormalizerCall, error) {
 			Inputs: others, Output: st.Outputs[0], Argv: argv}
 		last := st
 		for _, next := range chains[st.ID][1:] {
-			cmd, others, argv, err := renderStep(next)
+			call, err := followCall(next)
 			if err != nil {
 				probs = append(probs, err.Error())
 				continue
 			}
-			hole := ""
-			for _, in := range next.Inputs {
-				if _, _, ok := ktonpkg.ParseUpstream(in.From); ok {
-					hole = in.Slot
-				}
-			}
-			inv.Then = append(inv.Then, *holeCall(next, hole, cmd, others, argv))
+			inv.Then = append(inv.Then, *call)
 			last = next
 		}
 		refOut, member := inSpectrum[st.ID]
@@ -196,6 +190,21 @@ func (r *Revision) Invocations() ([]StepInvocation, *NormalizerCall, error) {
 		return nil, nil, fmt.Errorf("%s", strings.Join(probs, "; "))
 	}
 	return out, norm, nil
+}
+
+// followCall renders a step that follows a member's run.
+func followCall(st *ktonpkg.Step) (*NormalizerCall, error) {
+	cmd, others, argv, err := renderStep(st)
+	if err != nil {
+		return nil, err
+	}
+	hole := ""
+	for _, in := range st.Inputs {
+		if _, _, ok := ktonpkg.ParseUpstream(in.From); ok {
+			hole = in.Slot
+		}
+	}
+	return holeCall(st, hole, cmd, others, argv), nil
 }
 
 // holeCall is a step that reads another one's output under hole.

@@ -31,17 +31,23 @@ NM-OQ-2 (vendor test models) is untested: the image carries no NONMEM examples.
 
 ```
 measure.sh tool <work> <licence> <key>            # the reference run, signed; prints --run theo-run1=<id>
-go run ./spectra/nonmem/apply --out <work>/root <work>/registry <key> <work>/root/theo-run1/run1.lst
-                                                  # the normaliser after it; prints ... -> ... <id2>
-scope tool <out> <version> --src spectra/nonmem/tool --registry <work>/registry --root <work>/root \
-  --pub <work>/runner.pub --run theo-run1=<id> --run theo-run1.normalize=<id2> --key <key>
+cp -r spectra/nonmem/tool <work>/src              # the counter-case: the measured listing with another OFV
+sed '/OBJECTIVE FUNCTION VALUE WITHOUT CONSTANT/y/0123456789/1234567890/' <work>/root/theo-run1/run1.lst \
+  > <work>/src/steps/normalize/changed-ofv.lst
+go run ./spectra/nonmem/apply --out <work>/root <work>/registry <key> \
+  <work>/root/theo-run1/run1.lst <work>/src/steps/normalize/changed-ofv.lst
+                                                  # the normaliser on both; prints ... -> ... <id2> and <id3>
+scope tool <out> <version> --src <work>/src --registry <work>/registry --root <work>/root \
+  --pub <work>/runner.pub --run theo-run1=<id> --run theo-run1.normalize=<id2> \
+  --run theo-run1.normalize/changed-ofv=<id3> --key <key>
 measure.sh tool <work2> <licence> <key>           # a candidate run
 go run ./spectra/nonmem/apply <work2>/registry <key> <work2>/root/theo-run1/run1.lst
 scope spectrum-check <out> --registry <work2>/registry --candidate theo-run1=<hash of the candidate's normalised listing>
 ```
 
 The member is its run and the tool-wide normaliser after it, so the reference is the normalised listing and
-the check compares bytes. In packages built before members had further steps the reference is the listing
+the check compares bytes. The counter-case shows that the normaliser keeps a changed result different. It is
+not in this repository, because a listing names the licensee; `scope tool` refuses the source without it. In packages built before members had further steps the reference is the listing
 itself, and the check goes through applications of the normaliser to both listings. The next paragraph is
 about such a package.
 

@@ -3,8 +3,8 @@
 //
 //	go run ./spectra/nonmem/apply [--out <root>] [--ext | --iq <script>] <registry> <key> <file>...
 //
-// --out keeps what the normaliser wrote for the one file given, as <root>/normalized, the path the
-// record names: scope tool takes the run of a member's step with its output from there.
+// --out keeps what the normaliser wrote for each file, as <root>/<hex digits of its hash>: scope tool
+// takes the run of a member's step with its output from there.
 //
 // --ext applies spectra/nonmem/ext (normalize-ext.sh, nonmem@7.5.0 v1/v2) instead of
 // spectra/nonmem (normalize-nonmem.sh). --iq applies a spectra/nonmem/iq script (nonmem@7.5.0 v3 on:
@@ -53,9 +53,6 @@ func main() {
 		fail(fmt.Errorf("usage: apply [--out <root>] [--ext | --iq <script>] <registry> <key> <file>..."))
 	}
 	regDir, keyPath, files := args[0], args[1], args[2:]
-	if root != "" && len(files) != 1 {
-		fail(fmt.Errorf("--out keeps the output of one file, got %d", len(files)))
-	}
 	raw, err := os.ReadFile(keyPath)
 	fail(err)
 	seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
@@ -84,7 +81,7 @@ func main() {
 		fail(err)
 		os.RemoveAll(w)
 		if root != "" {
-			fail(os.WriteFile(filepath.Join(root, "normalized"), norm, 0o644))
+			fail(os.WriteFile(filepath.Join(root, strings.TrimPrefix(core.HashBytes(norm), "sha256:")), norm, 0o644))
 		}
 		app, err := application(core.HashBytes(in), core.HashBytes(norm))
 		fail(err)

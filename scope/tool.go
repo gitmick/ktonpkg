@@ -94,6 +94,8 @@ type ToolNormalizer struct {
 	// to Command as they are to the tool's frame.
 	Image   string `json:"image,omitempty"`
 	Command string `json:"command,omitempty"`
+	// Counter are inputs the step must not take for the member's (countercase.go); at least one.
+	Counter []StepCounter `json:"counter,omitempty"`
 }
 
 // ImproveDefaults say how the improve backend sets the tool up (D1); other backends ignore them.
@@ -113,7 +115,9 @@ type ToolBuild struct {
 
 // ReferenceRuns are the measured runs of the members: a plankton registry, the folder their output
 // paths are relative to, the signer's public key (hex file), and member name -> foton id. The run of a
-// step that follows a member is under the step's id in the ray, <member>.<step> (ToolStepID).
+// step that follows a member is under the step's id in the ray, <member>.<step> (ToolStepID), and its run
+// on a counter-case under <member>.<step>/<name> (CounterRunID). Where several runs write one path, an
+// output can lie in Root under the hex digits of its hash instead.
 type ReferenceRuns struct {
 	Registry string
 	Root     string
@@ -190,6 +194,7 @@ func LoadToolSource(src string) (*ToolSource, error) {
 		}
 	}
 	probs = append(probs, s.stepProblems(seen)...)
+	probs = append(probs, s.caseProblems()...)
 	if s.Improve != nil && (s.Improve.Instance == "" || s.Improve.ToolType == "") {
 		probs = append(probs, "improve needs instance and toolType")
 	}
@@ -253,6 +258,13 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 			}
 			ray.Steps = append(ray.Steps, *st)
 			prev, out = st.ID, n.Output
+		}
+	}
+	cases := s.cases()
+	caseFiles := make([][]byte, len(cases))
+	for i, c := range cases {
+		if caseFiles[i], err = read(c.File); err != nil {
+			return nil, nil, fmt.Errorf("step %s: counter-case %s: %w", c.step, c.Name, err)
 		}
 	}
 	measured, err := loadRuns(s, runs)
@@ -326,6 +338,11 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 				return nil, nil, err
 			}
 			spec.Members = append(spec.Members, ktonpkg.SpectrumMember{Name: m.Name, Output: last.output, Model: model})
+		}
+	}
+	for i, c := range cases {
+		if err := r.addCase(c, caseFiles[i], measured[c.id()]); err != nil {
+			return nil, nil, fmt.Errorf("step %s: counter-case %s: %w", c.step, c.Name, err)
 		}
 	}
 	facts := toolFacts{Programs: s.Programs, Hidden: s.Hidden, Command: s.Command}
@@ -577,6 +594,18 @@ func loadRuns(s *ToolSource, runs ReferenceRuns) (map[string]*measuredRun, error
 			return nil, fmt.Errorf("member %s has no reference run of %s", m.Name, strings.Join(without, ", "))
 		}
 	}
+	for _, c := range s.cases() {
+		known[c.id()] = true
+		id, ok := runs.ByMember[c.id()]
+		if !ok {
+			return nil, fmt.Errorf("step %s has no run of its counter-case %s (%s)", c.step, c.Name, c.id())
+		}
+		run, err := loadRun(reg, pub, runs, c.id(), id, c.output)
+		if err != nil {
+			return nil, err
+		}
+		out[c.id()] = run
+	}
 	for name := range runs.ByMember {
 		if !known[name] {
 			return nil, fmt.Errorf("a reference run names %q, which is no member", name)
@@ -595,6 +624,12 @@ func loadRun(reg *pregistry.Registry, pub ed25519.PublicKey, runs ReferenceRuns,
 	run := &measuredRun{env: env, pub: pub, outputs: map[string][]byte{}}
 	for _, o := range f.Outputs {
 		body, err := os.ReadFile(filepath.Join(runs.Root, filepath.FromSlash(o.Path)))
+		if err != nil || core.HashBytes(body) != o.Hash {
+			// Every run of a normaliser can write the same path; then the bytes lie under their hash.
+			if b, herr := os.ReadFile(filepath.Join(runs.Root, strings.TrimPrefix(o.Hash, "sha256:"))); herr == nil {
+				body, err = b, nil
+			}
+		}
 		if err != nil {
 			return nil, fmt.Errorf("member %s: %w", step, err)
 		}
@@ -797,14 +832,16 @@ type runClaim struct {
 
 // referenceRuns are the revision's runs of kind reference, one entry per claim: two members whose runs
 // write the same bytes can share the run of the normaliser that follows.
-func (r *Revision) referenceRuns() ([]runClaim, error) {
+func (r *Revision) referenceRuns() ([]runClaim, error) { return r.runsOf(RunReference) }
+
+func (r *Revision) runsOf(kind string) ([]runClaim, error) {
 	claims, err := r.Claims()
 	if err != nil {
 		return nil, err
 	}
 	var out []runClaim
 	for _, c := range claims {
-		if v := value(c); c.Predicate == PartOf && str(v["role"]) == RoleRun && str(v["kind"]) == RunReference {
+		if v := value(c); c.Predicate == PartOf && str(v["role"]) == RoleRun && str(v["kind"]) == kind {
 			out = append(out, runClaim{c.Subject, v})
 		}
 	}
@@ -814,7 +851,7 @@ func (r *Revision) referenceRuns() ([]runClaim, error) {
 // ToolProblems checks a tool revision beyond its structure: every step runs in an image pinned by
 // digest; there is a spectrum with members; each member's reference output is an output of a
 // reference run of this revision (measured, not laid in); the reference runs of a member with further
-// steps follow one another; the normaliser an older revision names is a step of the ray; every
+// steps follow one another, and each of those steps has a counter-case it tells apart; the normaliser an older revision names is a step of the ray; every
 // requirement a step verifies is a document of this revision; and a build run, if any, names the
 // image's digest. An empty answer means the revision is a qualifiable tool package.
 func (r *Revision) ToolProblems() []string {
@@ -877,6 +914,7 @@ func (r *Revision) ToolProblems() []string {
 			}
 		}
 		out = append(out, chainedReferenceProblems(reg, ray, spec, runOf)...)
+		out = append(out, r.counterCaseProblems(reg, ray, spec, runOf)...)
 		if spec.Normalizer != "" {
 			found := false
 			for _, st := range ray.Steps {
@@ -903,7 +941,7 @@ func (r *Revision) ToolProblems() []string {
 	hidden, _ := r.Hidden()
 	if len(hidden) > 0 {
 		var paths []string
-		for _, role := range []string{RoleDocument, RoleBuild, RoleInstance, RoleReference} {
+		for _, role := range []string{RoleDocument, RoleBuild, RoleInstance, RoleReference, RoleCounterCase} {
 			parts, _ := r.partsOf(role)
 			for _, o := range parts {
 				paths = append(paths, str(o["path"]), str(o["name"]))
