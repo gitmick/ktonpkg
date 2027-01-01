@@ -130,6 +130,11 @@ func (s Step) ConditionProblems() []string {
 // Berechnung, damit zwei Steps mit gleichen Eingaben und verschiedenen Tools
 // nicht denselben Schlüssel bekommen.
 type Protocol struct {
+	// Kind is the kind the step's record carries (protocol.kind, SPEC §6.2): one of ProtocolKinds.
+	// Without it the kind is KindImprove, as it was before the field existed, so nothing that is
+	// recorded or sealed moves. The kind is covered by the identity: the same step under another kind
+	// is another potential.
+	Kind    string   `json:"kind,omitempty"`
 	Command *Command `json:"command,omitempty"`
 	Tool    string   `json:"tool,omitempty"`
 	// Image is where the step runs, pinned by digest (oci://<repo>@sha256:<hex>). It belongs to the
@@ -137,6 +142,33 @@ type Protocol struct {
 	// field existed. With Image set, the command line is taken as written. Without it, the older
 	// improve form still holds: an image as the first args line, the rest run as Rscript.
 	Image string `json:"image,omitempty"`
+}
+
+// The kinds a step's record can carry.
+const (
+	// KindImprove is the default. kton-cockpit-improve's bridge writes the same kind.
+	KindImprove = "improve.tool"
+	// KindOCI is the neutral kind: a command run in an image pinned by digest (Protocol.Image).
+	KindOCI = "oci.tool"
+)
+
+// ProtocolKinds is the closed set of kinds. A typo in a kind would otherwise give a step an identity
+// of its own that no other record shares.
+var ProtocolKinds = []string{KindImprove, KindOCI}
+
+// EffectiveKind is the kind the step's record carries: Kind, or KindImprove without one. It refuses a
+// kind outside ProtocolKinds, and KindOCI for a step that names no image pinned by digest.
+func (p Protocol) EffectiveKind() (string, error) {
+	switch p.Kind {
+	case "", KindImprove:
+		return KindImprove, nil
+	case KindOCI:
+		if i := strings.LastIndex(p.Image, "@"); i < 0 || !IsContentHash(p.Image[i+1:]) {
+			return "", fmt.Errorf("protocol.kind %s needs an image pinned by digest, got %q", KindOCI, p.Image)
+		}
+		return KindOCI, nil
+	}
+	return "", fmt.Errorf("protocol.kind %q is not one of %s", p.Kind, strings.Join(ProtocolKinds, ", "))
 }
 
 // Command ist die Befehlszeile.
