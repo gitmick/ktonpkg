@@ -582,3 +582,54 @@ func TestToolProblems_TheModelMustBeTheRay(t *testing.T) {
 		}
 	}
 }
+
+// Every step counts for the member's ray, and so does their order.
+func TestMemberRayID_CoversEveryStep(t *testing.T) {
+	_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, chainSrc(t, nil, nil), chainRuns(newRunner(t)), newKey(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	check := func(what string, edit func(ray *ktonpkg.Ray)) {
+		ray, err := rev.Ray()
+		if err != nil {
+			t.Fatal(err)
+		}
+		edit(ray)
+		id, err := memberRayID(ray, "fit")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other, ok := seen[id]; ok {
+			t.Errorf("%s: the same id as %s", what, other)
+		}
+		seen[id] = what
+	}
+	check("as built", func(*ktonpkg.Ray) {})
+	for _, step := range []string{"fit", "fit.fences", "fit.round", "fit.within"} {
+		check("another file in "+step, func(ray *ktonpkg.Ray) {
+			for i, in := range ray.Step(step).Inputs {
+				if in.Pinned() {
+					ray.Step(step).Inputs[i].Hash = core.HashBytes([]byte("other"))
+					return
+				}
+			}
+		})
+	}
+	check("fences and round exchanged", func(ray *ktonpkg.Ray) {
+		a, b := ray.Step("fit.fences"), ray.Step("fit.round")
+		ida, idb := a.ID, b.ID
+		in := func(st *ktonpkg.Step) *ktonpkg.Input {
+			for i := range st.Inputs {
+				if !st.Inputs[i].Pinned() {
+					return &st.Inputs[i]
+				}
+			}
+			return nil
+		}
+		in(a).From, in(b).From = in(b).From, in(a).From
+		*a, *b = *b, *a
+		a.ID, b.ID = ida, idb
+		in(a).From, in(b).From = in(b).From, in(a).From
+	})
+}
