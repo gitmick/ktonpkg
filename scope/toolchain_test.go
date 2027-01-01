@@ -493,3 +493,58 @@ func TestStepProblems_AcrossMembers(t *testing.T) {
 		t.Errorf("%v", probs)
 	}
 }
+
+// Two different files of one name in a run: which of them the step used, its record does not say
+// (kton-review on #33). It need not be meant; an old copy in the work folder is enough.
+func TestChainProblems_TwoFilesOfOneName(t *testing.T) {
+	r := newRunner(t)
+	runs := chainRuns(r)
+	_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, chainSrc(t, nil, nil), runs, newKey(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	compare := func(r *runner, files, outputs map[string]string) string {
+		in := map[string]string{"compare.sh": compareSh, "reference.txt": "2\n", "tolerance.txt": "0.5\n"}
+		for k, v := range files {
+			in[k] = v
+		}
+		return r.run("sh compare.sh", in, outputs)
+	}
+	within := map[string]string{"ref/fit/verdict.txt": "within\n"}
+	c := newRunner(t)
+	first := []string{
+		c.run("fit", map[string]string{"fit.R": fitR, "data.csv": dataCSV}, map[string]string{"c/fit.out": "77\n"}),
+		c.run("fences", map[string]string{"fences.R": fencesR, "output": "77\n"}, map[string]string{"c/normalized.out": "77\n"}),
+		c.run("round", map[string]string{"round.R": roundR, "in": "77\n"}, map[string]string{"c/rounded.out": "77\n"}),
+	}
+	for _, x := range []struct {
+		name           string
+		files, outputs map[string]string
+		want           string
+	}{
+		{"the reference before the candidate", map[string]string{"a/candidate": "2\n", "z/candidate": "77\n"}, within, "read two different files named candidate"},
+		{"the reference after it", map[string]string{"a/candidate": "77\n", "z/candidate": "2\n"}, within, "read two different files named candidate"},
+		{"a second tolerance", map[string]string{"candidate": "77\n", "a/tolerance.txt": "1000\n"}, within, "read two different files named tolerance.txt"},
+		{"two verdicts", map[string]string{"candidate": "77\n"}, map[string]string{"a/verdict.txt": "outside\n", "ref/fit/verdict.txt": "within\n"}, "wrote two different files named verdict.txt"},
+		{"the same bytes twice", map[string]string{"a/candidate": "77\n", "z/candidate": "77\n"}, within, ""},
+		{"two files the step does not name", map[string]string{"candidate": "77\n", "a/notes": "x", "b/notes": "y"}, within, ""},
+	} {
+		id := compare(c, x.files, x.outputs)
+		reg, err := pregistry.Open(c.registry())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(rev.ChainProblems(reg, "fit", append(first[:3:3], id)), "; ")
+		if (x.want == "") != (got == "") || !strings.Contains(got, x.want) {
+			t.Errorf("%s: want %q, got %q", x.name, x.want, got)
+		}
+	}
+	// A package is not built on such a reference run either.
+	for _, files := range []map[string]string{{"a/candidate": "2\n", "b/candidate": "999\n"}, {"a/candidate": "999\n", "b/candidate": "2\n"}} {
+		runs.ByMember["fit.within"] = compare(r, files, within)
+		_, _, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, chainSrc(t, nil, nil), runs, newKey(t), Options{})
+		if err == nil || !strings.Contains(err.Error(), "read two different files named candidate") {
+			t.Errorf("built on %v: %v", files, err)
+		}
+	}
+}

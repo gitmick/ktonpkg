@@ -191,7 +191,8 @@ func memberChains(ray *ktonpkg.Ray) (map[string][]*ktonpkg.Step, []string) {
 // before it wrote. The spectrum check compares only the last output, so without this a comparator
 // could be given the reference twice and say that it matches.
 //
-// It does not check where a run took place; that is in the run's record, in its executor's form.
+// It does not check where a run took place or with which command: both are in the run's record, in its
+// executor's form. A run with the right files and the command "echo within" passes here.
 func (r *Revision) ChainProblems(reg *pregistry.Registry, member string, runs []string) []string {
 	ray, err := r.Ray()
 	if err != nil {
@@ -220,9 +221,18 @@ func chainProblems(reg *pregistry.Registry, steps []*ktonpkg.Step, runs []string
 			add("step %s: run %s is not in the registry", st.ID, short(runs[i]))
 			return out
 		}
+		slots := map[string]bool{}
+		for _, in := range st.Inputs {
+			slots[path.Base(in.Slot)] = true
+		}
 		read := map[string]string{}
 		for _, in := range f.Inputs {
-			read[path.Base(in.Path)] = in.Hash
+			b := path.Base(in.Path)
+			// Which of two files of one name the step used, the record does not say.
+			if h, ok := read[b]; ok && h != in.Hash && slots[b] {
+				add("step %s: run %s read two different files named %s", st.ID, short(runs[i]), b)
+			}
+			read[b] = in.Hash
 		}
 		for _, in := range st.Inputs {
 			want, what := in.Hash, "the package's file"
@@ -236,6 +246,9 @@ func chainProblems(reg *pregistry.Registry, steps []*ktonpkg.Step, runs []string
 		before = ""
 		for _, o := range f.Outputs {
 			if path.Base(o.Path) == path.Base(st.Outputs[0]) {
+				if before != "" && before != o.Hash {
+					add("step %s: run %s wrote two different files named %s", st.ID, short(runs[i]), path.Base(o.Path))
+				}
 				before = o.Hash
 			}
 		}
