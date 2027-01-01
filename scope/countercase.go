@@ -196,11 +196,13 @@ func (r *Revision) CounterCases() ([]CounterCase, error) {
 // counter-case, and that each one is the same step run on another input with another result: the run
 // read the step's fixed files (or a stricter comparator could pass it) and the counter-case's file, and
 // wrote something, which is not what the step wrote for the member. The tool-wide normaliser, one
-// potential after every member, needs one counter-case in all. Steps are found through the members, so
+// potential after every member, needs one counter-case in all. What the same step reads for another
+// member is no counter-case: two members differ anyway. That the file is close to the member's output,
+// one number changed, is not checked; a person has to look at that. Steps are found through the members, so
 // an older revision, whose normaliser stands beside them, needs none.
 //
 // As in ChainProblems, the command of a run is not checked; running the counter-case again does that.
-func (r *Revision) counterCaseProblems(reg *pregistry.Registry, ray *ktonpkg.Ray, spec *ktonpkg.Spectrum, runOf map[string]string) []string {
+func (r *Revision) counterCaseProblems(reg *pregistry.Registry, ray *ktonpkg.Ray, spec *ktonpkg.Spectrum, runOf map[string]string, cases []runClaim) []string {
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	chains, probs := memberChains(ray)
@@ -215,26 +217,39 @@ func (r *Revision) counterCaseProblems(reg *pregistry.Registry, ray *ktonpkg.Ray
 	if err != nil {
 		return []string{err.Error()}
 	}
-	cases, err := r.runsOf(RunCounterCase)
-	if err != nil {
-		return []string{err.Error()}
-	}
 	type place struct {
 		member   string
 		before   *ktonpkg.Step
 		toolWide bool
 	}
 	places := map[string]place{}
+	inSpectrum := map[string]bool{}
 	for _, m := range spec.Members {
-		for i, st := range chains[m.Name] {
+		inSpectrum[m.Name] = true
+	}
+	// What each step reads for the members, in the spectrum or not: potential id -> file -> member.
+	reads, potential := map[string]map[string]string{}, map[string]string{}
+	for _, name := range sortedKeys(chains) {
+		for i, st := range chains[name] {
 			if i == 0 {
 				continue
 			}
 			id, err := ray.FotonID(st.ID, nil, nil)
 			if err != nil {
 				add("step %s: %v", st.ID, err)
+				continue
 			}
-			places[st.ID] = place{m.Name, chains[m.Name][i-1], i == 1 && toolWide != "" && id == toolWide}
+			before := chains[name][i-1]
+			potential[st.ID] = id
+			if reads[id] == nil {
+				reads[id] = map[string]string{}
+			}
+			if h := runOutput(reg, before, runOf[before.ID]); h != "" && reads[id][h] == "" {
+				reads[id][h] = name
+			}
+			if inSpectrum[name] {
+				places[st.ID] = place{name, before, i == 1 && toolWide != "" && id == toolWide}
+			}
 		}
 	}
 	has, toolWideHas, seen := map[string]bool{}, false, map[string]bool{}
@@ -269,6 +284,8 @@ func (r *Revision) counterCaseProblems(reg *pregistry.Registry, ray *ktonpkg.Ray
 		}
 		if runOutput(reg, at.before, runOf[at.before.ID]) == file {
 			add("%s: its file is what the step reads for member %s", where, at.member)
+		} else if other := reads[potential[step]][file]; other != "" {
+			add("%s: its file is what the step reads for member %s, whose output differs anyway", where, other)
 		} else if got != "" && got == runOutput(reg, st, runOf[step]) {
 			add("%s: the step writes the same as for member %s, so it does not tell them apart", where, at.member)
 		}

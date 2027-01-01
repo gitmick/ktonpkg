@@ -26,9 +26,7 @@ func chainSrc(t *testing.T, edit func(fit map[string]any), files map[string]stri
 	}, files)
 }
 
-// chainSrcWith edits the whole tool.json.
-func chainSrcWith(t *testing.T, edit func(m map[string]any)) string { return chainSrcOf(t, edit, nil) }
-
+// chainSrcOf edits the whole tool.json.
 func chainSrcOf(t *testing.T, edit func(m map[string]any), files map[string]string) string {
 	all := map[string]string{"steps/round.R": roundR, "steps/compare.sh": compareSh, "steps/reference.txt": "2\n", "steps/tolerance.txt": "0.5\n",
 		"steps/other.txt": "7.5\n", "steps/beyond.txt": "9\n"}

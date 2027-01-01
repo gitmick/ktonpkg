@@ -51,3 +51,13 @@ stands behind a package and what it is.
 - **Paths:** every part is lower case, from `[a-z0-9.-]` (the version also allows `+`), and is never `.` or
   `..`. A name used as a folder therefore cannot escape it, and no two names differ only in case. A lookup
   compares the full name.
+
+## Counter-cases of a tool package
+
+A normaliser or comparator that follows a member's run can make everything match. So each one has a counter-case
+in `tool.json`: a file it must not take for the member's output. `scope tool` refuses a source without one.
+
+**The counter-case must be close to the member's output: the same output with one number changed**, for a
+comparator just beyond the tolerance. The check sees only that the step writes something else for it, and that it
+is not another member's output. A file with the one word `nonsense` passes the check and tests nothing, so a person
+has to look at the counter-cases.

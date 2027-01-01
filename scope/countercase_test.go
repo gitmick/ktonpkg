@@ -115,6 +115,12 @@ func TestBuildTool_RefusesCounterCases(t *testing.T) {
 		{"a constant comparator", nil, func(r *runner, runs *ReferenceRuns) {
 			runs.ByMember["fit.within/beyond"] = compareOn(r, "0.5\n", "9\n", "within\n")
 		}, "step fit.within: counter-case beyond: the step writes the same as for member fit, so it does not tell them apart"},
+		{"another member's output", wide(map[string]any{"name": "changed", "file": "normalizer/fit.txt", "of": "lm"}), func(r *runner, runs *ReferenceRuns) {
+			runs.ByMember["lm.fences/changed"] = r.run("Rscript fences.R", map[string]string{"fences.R": fencesR, "output": "1.5\ntime 0.2\n"}, map[string]string{"ref/x/normalized.out": "1.5\n"})
+		}, "its file is what the step reads for member fit, whose output differs anyway"},
+		{"the output of a member outside the spectrum", wide(map[string]any{"name": "changed", "file": "normalizer/rng.txt", "of": "lm"}), func(r *runner, runs *ReferenceRuns) {
+			runs.ByMember["lm.fences/changed"] = r.run("Rscript fences.R", map[string]string{"fences.R": fencesR, "output": "0.2875775\ntime 0.3\n"}, map[string]string{"ref/x/normalized.out": "0.2875775\n"})
+		}, "its file is what the step reads for member rng, whose output differs anyway"},
 		{"a normaliser that drops the number", nil, func(r *runner, runs *ReferenceRuns) {
 			runs.ByMember["lm.fences/changed"] = r.run("Rscript fences.R", map[string]string{"fences.R": fencesR, "output": changedLm}, map[string]string{"ref/x/normalized.out": "(Intercept) -17.58 speed 3.93\n"})
 		}, "step lm.fences: counter-case changed: the step writes the same as for member lm"},
@@ -137,7 +143,7 @@ func TestBuildTool_RefusesCounterCases(t *testing.T) {
 			x.runs(r, &runs)
 			src := chainSrc(t, nil, nil)
 			if x.edit != nil {
-				src = chainSrcWith(t, x.edit)
+				src = chainSrcOf(t, x.edit, map[string]string{"normalizer/fit.txt": "1.5\ntime 0.2\n", "normalizer/rng.txt": "0.2875775\ntime 0.3\n"})
 			}
 			_, _, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, src, runs, newKey(t), Options{})
 			if err == nil || !strings.Contains(err.Error(), x.want) {
@@ -173,8 +179,12 @@ func TestCounterCaseProblems_OfARevisionFromElsewhere(t *testing.T) {
 	for _, r := range refs {
 		runOf[str(r.Object["step"])] = r.ID
 	}
+	cases, err := rev.runsOf(RunCounterCase)
+	if err != nil {
+		t.Fatal(err)
+	}
 	check := func(ray *ktonpkg.Ray) string {
-		return strings.Join(rev.counterCaseProblems(reg, ray, spec, runOf), "; ")
+		return strings.Join(rev.counterCaseProblems(reg, ray, spec, runOf, cases), "; ")
 	}
 	if got := check(ray); got != "" {
 		t.Errorf("as built: %s", got)
@@ -192,9 +202,16 @@ func TestCounterCaseProblems_OfARevisionFromElsewhere(t *testing.T) {
 	if got := check(&more); got != "step lm.round has no counter-case" {
 		t.Errorf("another step: %s", got)
 	}
-	cases, err := rev.runsOf(RunCounterCase)
-	if err != nil {
-		t.Fatal(err)
+	// Without the tool-wide normaliser's own, the counter-cases of other steps do not count for it.
+	var others []runClaim
+	for _, c := range cases {
+		if str(c.Object["case"]) != "changed" {
+			others = append(others, c)
+		}
+	}
+	if got := strings.Join(rev.counterCaseProblems(reg, ray, spec, runOf, others), "; "); len(others) != 2 ||
+		got != "step fit.fences has no counter-case; step lm.fences has no counter-case" {
+		t.Errorf("without the normaliser's: %s", got)
 	}
 	for _, c := range cases {
 		if str(c.Object["case"]) != "beyond" {

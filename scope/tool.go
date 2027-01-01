@@ -914,7 +914,11 @@ func (r *Revision) ToolProblems() []string {
 			}
 		}
 		out = append(out, chainedReferenceProblems(reg, ray, spec, runOf)...)
-		out = append(out, r.counterCaseProblems(reg, ray, spec, runOf)...)
+		cases, err := r.runsOf(RunCounterCase)
+		if err != nil {
+			return append(out, err.Error())
+		}
+		out = append(out, r.counterCaseProblems(reg, ray, spec, runOf, cases)...)
 		if spec.Normalizer != "" {
 			found := false
 			for _, st := range ray.Steps {
