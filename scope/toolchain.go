@@ -250,51 +250,72 @@ func chainProblems(reg *pregistry.Registry, steps []*ktonpkg.Step, runs []string
 		return []string{fmt.Sprintf("member %s has %d steps, got %d runs", steps[0].ID, len(steps), len(runs))}
 	}
 	var out []string
-	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
-	before := ""
+	before, what := "", ""
 	for i, st := range steps {
-		f, ok := reg.Foton(runs[i])
-		if !ok {
-			add("step %s: run %s is not in the registry", st.ID, short(runs[i]))
+		wrote, probs := stepRun(reg, st, runs[i], before, what)
+		out = append(out, probs...)
+		if wrote == "" {
 			return out
 		}
-		slots := map[string]bool{}
-		for _, in := range st.Inputs {
-			slots[path.Base(in.Slot)] = true
-		}
-		read := map[string]string{}
-		for _, in := range f.Inputs {
-			b := path.Base(in.Path)
-			// Which of two files of one name the step used, the record does not say.
-			if h, ok := read[b]; ok && h != in.Hash && slots[b] {
-				add("step %s: run %s read two different files named %s", st.ID, short(runs[i]), b)
-			}
-			read[b] = in.Hash
-		}
-		for _, in := range st.Inputs {
-			want, what := in.Hash, "the package's file"
-			if !in.Pinned() {
-				want, what = before, "the output of "+steps[max(i-1, 0)].ID
-			}
-			if got := read[path.Base(in.Slot)]; got != want {
-				add("step %s: run %s read %s as %s, not %s (%s)", st.ID, short(runs[i]), shortOrNothing(got), in.Slot, what, short(want))
-			}
-		}
-		before = ""
-		for _, o := range f.Outputs {
-			if path.Base(o.Path) == path.Base(st.Outputs[0]) {
-				if before != "" && before != o.Hash {
-					add("step %s: run %s wrote two different files named %s", st.ID, short(runs[i]), path.Base(o.Path))
-				}
-				before = o.Hash
-			}
-		}
-		if before == "" {
-			add("step %s: run %s has no output %s", st.ID, short(runs[i]), st.Outputs[0])
-			return out
-		}
+		before, what = wrote, "the output of "+st.ID
 	}
 	return out
+}
+
+// stepRun checks that run is the step st: it read the step's fixed files and, under its hole, the file
+// before, which what describes. It returns the hash of the step's output, empty if the run has none.
+func stepRun(reg *pregistry.Registry, st *ktonpkg.Step, run, before, what string) (string, []string) {
+	var out []string
+	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	f, ok := reg.Foton(run)
+	if !ok {
+		add("step %s: run %s is not in the registry", st.ID, short(run))
+		return "", out
+	}
+	slots := map[string]bool{}
+	for _, in := range st.Inputs {
+		slots[path.Base(in.Slot)] = true
+	}
+	read := map[string]string{}
+	for _, in := range f.Inputs {
+		b := path.Base(in.Path)
+		// Which of two files of one name the step used, the record does not say.
+		if h, ok := read[b]; ok && h != in.Hash && slots[b] {
+			add("step %s: run %s read two different files named %s", st.ID, short(run), b)
+		}
+		read[b] = in.Hash
+	}
+	for _, in := range st.Inputs {
+		want, which := in.Hash, "the package's file"
+		if !in.Pinned() {
+			want, which = before, what
+		}
+		if got := read[path.Base(in.Slot)]; got != want {
+			add("step %s: run %s read %s as %s, not %s (%s)", st.ID, short(run), shortOrNothing(got), in.Slot, which, short(want))
+		}
+	}
+	wrote := outputOf(f, st.Outputs[0])
+	if wrote == "" {
+		add("step %s: run %s has no output %s", st.ID, short(run), st.Outputs[0])
+	}
+	for _, o := range f.Outputs {
+		if path.Base(o.Path) == path.Base(st.Outputs[0]) && o.Hash != wrote {
+			add("step %s: run %s wrote two different files named %s", st.ID, short(run), path.Base(o.Path))
+			break
+		}
+	}
+	return wrote, out
+}
+
+// outputOf is the hash of the record's output with the name of output, the last one if there are more.
+func outputOf(f *core.Foton, output string) string {
+	h := ""
+	for _, o := range f.Outputs {
+		if path.Base(o.Path) == path.Base(output) {
+			h = o.Hash
+		}
+	}
+	return h
 }
 
 func shortOrNothing(h string) string {

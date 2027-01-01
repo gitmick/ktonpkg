@@ -103,7 +103,8 @@ func toolSrc(t *testing.T, edit func(m map[string]any), files map[string]string)
 			{"name": "rng", "file": "members/rng.R", "output": "rng.out", "counter": true, "verifies": []string{"URS-2"}},
 		},
 		"normalizer": map[string]any{"id": "fences", "file": "normalizer/fences.R", "hole": "output",
-			"output": "normalized.out", "rationale": "drops the timing lines"},
+			"output": "normalized.out", "rationale": "drops the timing lines",
+			"counter": []map[string]any{{"name": "changed", "file": "normalizer/changed.txt", "of": "lm"}}},
 		"docs":    []string{"requirements"},
 		"improve": map[string]any{"instance": "jam-r 4.4", "runServer": "default", "toolType": "R", "command": "Rscript"},
 	}
@@ -112,16 +113,17 @@ func toolSrc(t *testing.T, edit func(m map[string]any), files map[string]string)
 	}
 	raw, _ := json.MarshalIndent(manifest, "", "  ")
 	all := map[string]string{
-		"tool.json":             string(raw),
-		"members/lm.R":          lmR,
-		"members/fit.R":         fitR,
-		"members/data.csv":      dataCSV,
-		"members/rng.R":         rngR,
-		"normalizer/fences.R":   fencesR,
-		"requirements/URS-1.md": "---\nkey: URS-1\n---\n# Linear models give R's coefficients\n",
-		"requirements/URS-2.md": "---\nkey: URS-2\n---\n# Random numbers are not reproducible without a seed\n",
-		"requirements/URS-3.md": "---\nkey: URS-3\n---\n# Nobody tests this yet\n",
-		"requirements/URS-4.md": "---\nkey: URS-4\n---\n# Data files are read as given\n",
+		"tool.json":              string(raw),
+		"members/lm.R":           lmR,
+		"members/fit.R":          fitR,
+		"members/data.csv":       dataCSV,
+		"members/rng.R":          rngR,
+		"normalizer/fences.R":    fencesR,
+		"normalizer/changed.txt": changedLm,
+		"requirements/URS-1.md":  "---\nkey: URS-1\n---\n# Linear models give R's coefficients\n",
+		"requirements/URS-2.md":  "---\nkey: URS-2\n---\n# Random numbers are not reproducible without a seed\n",
+		"requirements/URS-3.md":  "---\nkey: URS-3\n---\n# Nobody tests this yet\n",
+		"requirements/URS-4.md":  "---\nkey: URS-4\n---\n# Data files are read as given\n",
 	}
 	for k, v := range files {
 		all[k] = v
@@ -144,8 +146,10 @@ const (
 	lmR     = "print(coef(lm(dist ~ speed, cars)))\n"
 	fitR    = "d <- read.csv('data.csv'); print(mean(d$x))\n"
 	dataCSV = "x\n1\n2\n"
-	rngR    = "print(runif(1))\n"
-	fencesR = "writeLines(grep('^time', readLines(commandArgs(TRUE)[1]), invert=TRUE, value=TRUE), commandArgs(TRUE)[2])\n"
+	// lm's output with one number changed: the tool-wide normaliser's counter-case.
+	changedLm = "(Intercept) -17.59 speed 3.93\ntime 0.1\n"
+	rngR      = "print(runif(1))\n"
+	fencesR   = "writeLines(grep('^time', readLines(commandArgs(TRUE)[1]), invert=TRUE, value=TRUE), commandArgs(TRUE)[2])\n"
 )
 
 // referenceRuns measures the three members once each, and the tool-wide normaliser after each.
@@ -159,6 +163,8 @@ func referenceRuns(r *runner) ReferenceRuns {
 		runs.ByMember[m+".fences"] = r.run("Rscript fences.R", map[string]string{"fences.R": fencesR, "output": out[0] + out[1]},
 			map[string]string{"ref/" + m + "/normalized.out": out[0]})
 	}
+	runs.ByMember["lm.fences/changed"] = r.run("Rscript fences.R", map[string]string{"fences.R": fencesR, "output": changedLm},
+		map[string]string{"ref/changed/normalized.out": "(Intercept) -17.59 speed 3.93\n"})
 	return runs
 }
 

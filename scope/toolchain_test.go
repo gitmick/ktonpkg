@@ -19,20 +19,30 @@ const (
 
 // chainSrc is toolSrc with two own steps for fit, a normaliser and a comparator.
 func chainSrc(t *testing.T, edit func(fit map[string]any), files map[string]string) string {
-	all := map[string]string{"steps/round.R": roundR, "steps/compare.sh": compareSh, "steps/reference.txt": "2\n", "steps/tolerance.txt": "0.5\n"}
+	return chainSrcOf(t, func(m map[string]any) {
+		if edit != nil {
+			edit(m["members"].([]map[string]any)[1])
+		}
+	}, files)
+}
+
+// chainSrcOf edits the whole tool.json.
+func chainSrcOf(t *testing.T, edit func(m map[string]any), files map[string]string) string {
+	all := map[string]string{"steps/round.R": roundR, "steps/compare.sh": compareSh, "steps/reference.txt": "2\n", "steps/tolerance.txt": "0.5\n",
+		"steps/other.txt": "7.5\n", "steps/beyond.txt": "9\n"}
 	for k, v := range files {
 		all[k] = v
 	}
 	return toolSrc(t, func(m map[string]any) {
 		fit := m["members"].([]map[string]any)[1]
 		fit["steps"] = []map[string]any{
-			{"id": "round", "file": "steps/round.R", "hole": "in", "output": "rounded.out", "rationale": "the decimals differ per machine"},
+			{"id": "round", "file": "steps/round.R", "hole": "in", "output": "rounded.out", "rationale": "the decimals differ per machine",
+				"counter": []map[string]any{{"name": "other", "file": "steps/other.txt"}}},
 			{"id": "within", "file": "steps/compare.sh", "hole": "candidate", "output": "verdict.txt", "image": compareImg, "command": "sh\n<command-file>",
-				"inputs": []string{"steps/reference.txt", "steps/tolerance.txt"}},
+				"inputs":  []string{"steps/reference.txt", "steps/tolerance.txt"},
+				"counter": []map[string]any{{"name": "beyond", "file": "steps/beyond.txt"}}},
 		}
-		if edit != nil {
-			edit(fit)
-		}
+		edit(m)
 	}, all)
 }
 
@@ -46,6 +56,9 @@ func chainRuns(r *runner) ReferenceRuns {
 	runs := referenceRuns(r)
 	runs.ByMember["fit.round"] = r.run("Rscript round.R", map[string]string{"round.R": roundR, "in": "1.5\n"}, map[string]string{"ref/fit/rounded.out": "2\n"})
 	runs.ByMember["fit.within"] = compareRun(r, "2\n", "within\n")
+	runs.ByMember["fit.round/other"] = r.run("Rscript round.R", map[string]string{"round.R": roundR, "in": "7.5\n"}, map[string]string{"ref/other/rounded.out": "8\n"})
+	runs.ByMember["fit.within/beyond"] = r.run("sh compare.sh", map[string]string{"compare.sh": compareSh, "reference.txt": "2\n", "tolerance.txt": "0.5\n", "candidate": "9\n"},
+		map[string]string{"ref/beyond/verdict.txt": "outside\n"})
 	return runs
 }
 
@@ -515,8 +528,10 @@ func TestSpectrum_TheModelIsTheMembersRay(t *testing.T) {
 		runs := chainRuns(r)
 		runs.ByMember["fit.within"] = r.run("sh compare.sh", map[string]string{"compare.sh": compareSh, "reference.txt": "2\n", "tolerance.txt": tolerance, "candidate": "2\n"},
 			map[string]string{"ref/fit/verdict.txt": "within\n"})
+		runs.ByMember["fit.within/beyond"] = r.run("sh compare.sh", map[string]string{"compare.sh": compareSh, "reference.txt": "2\n", "tolerance.txt": tolerance, "candidate": "9\n"},
+			map[string]string{"ref/beyond/verdict.txt": "outside\n"})
 		src := chainSrc(t, edit, map[string]string{"steps/tolerance.txt": tolerance})
-		for _, k := range []string{"fit", "fit.fences", "fit.round", "fit.within"} {
+		for _, k := range []string{"fit", "fit.fences", "fit.round", "fit.within", "fit.round/other", "fit.within/beyond"} {
 			if edit != nil { // the edit below renames the member and its steps
 				runs.ByMember["mean"+strings.NewReplacer("fit", "", "round", "r", "within", "w").Replace(k)] = runs.ByMember[k]
 				delete(runs.ByMember, k)

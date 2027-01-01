@@ -161,6 +161,19 @@ func main() {
 			}
 			invs = one
 		}
+		cases, err := r.CounterCases()
+		if err != nil {
+			refuse(err)
+		}
+		var counter []scope.CounterCase
+		for _, c := range cases {
+			if len(args) < 3 || c.Member == args[2] {
+				counter = append(counter, c)
+			}
+		}
+		if len(counter) > 0 {
+			out["counter_cases"] = counter
+		}
 		out["members"], out["normalizer"], out["problems"] = invs, norm, p.Verify()
 		emit(out)
 		if len(p.Verify()) > 0 {
@@ -290,7 +303,7 @@ func main() {
 		args, pub := flag(args, "--pub")
 		args, runs := multiFlag(args, "--run")
 		if len(args) != 2 || src == "" || regDir == "" || root == "" || pub == "" || len(runs) == 0 {
-			fail("scope tool <out> <label> --src <dir> --registry <dir> --root <dir> --pub <file> --run <member>[.<step>]=<foton-id>... --key <key>")
+			fail("scope tool <out> <label> --src <dir> --registry <dir> --root <dir> --pub <file> --run <member>[.<step>[/<counter-case>]]=<foton-id>... --key <key>")
 		}
 		p, r, err := scope.BuildTool(args[0], args[1], src,
 			scope.ReferenceRuns{Registry: regDir, Root: root, Pub: pub, ByMember: pairs(runs)}, key(keyPath), scope.Options{})

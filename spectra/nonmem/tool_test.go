@@ -27,6 +27,13 @@ func TestToolSource(t *testing.T) {
 	}
 
 	dir := t.TempDir()
+	// The counter-case is not in the repository: the recipe makes it from the measured listing.
+	src = filepath.Join(dir, "src")
+	if err := os.CopyFS(src, os.DirFS("tool")); err != nil {
+		t.Fatal(err)
+	}
+	changed := []byte("stand-in run1.lst, a number changed\n")
+	os.WriteFile(filepath.Join(src, "steps/normalize/changed-ofv.lst"), changed, 0o644)
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	pubFile := filepath.Join(dir, "runner.pub")
 	os.WriteFile(pubFile, []byte(hex.EncodeToString(pub)), 0o644)
@@ -61,7 +68,9 @@ func TestToolSource(t *testing.T) {
 	runs := scope.ReferenceRuns{Registry: reg, Root: root, Pub: pubFile, ByMember: map[string]string{
 		"theo-run1": run("theo-run1", "run1.lst"),
 		"theo-run1.normalize": add("sh normalize-nonmem.sh in normalized", []foton.FileSpec{{Path: path.Base(nonmem.ScriptPath), Hash: core.HashBytes(nonmem.Script)},
-			{Path: "in", Hash: core.HashBytes([]byte("stand-in run1.lst\n"))}}, "theo-run1/normalized", []byte("normalised\n"))}}
+			{Path: "in", Hash: core.HashBytes([]byte("stand-in run1.lst\n"))}}, "theo-run1/normalized", []byte("normalised\n")),
+		"theo-run1.normalize/changed-ofv": add("sh normalize-nonmem.sh in normalized", []foton.FileSpec{{Path: path.Base(nonmem.ScriptPath), Hash: core.HashBytes(nonmem.Script)},
+			{Path: "in", Hash: core.HashBytes(changed)}}, "changed/normalized", []byte("normalised, a number changed\n"))}}
 	_, key, _ := ed25519.GenerateKey(nil)
 	_, rev, err := scope.BuildTool(filepath.Join(dir, "pkg"), "7.5.1", src, runs, key, scope.Options{})
 	if err != nil {
