@@ -326,6 +326,12 @@ func olderRay() *ktonpkg.Ray {
 // names the normaliser, and each reference is the output of the member's run. It returns the runs.
 func olderTool(t *testing.T, r *runner, key ed25519.PrivateKey) (*Revision, map[string]string) {
 	t.Helper()
+	return olderToolWith(t, r, key, "")
+}
+
+// olderToolWith has model as the model of every member.
+func olderToolWith(t *testing.T, r *runner, key ed25519.PrivateKey, model string) (*Revision, map[string]string) {
+	t.Helper()
 	must := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -359,7 +365,7 @@ func olderTool(t *testing.T, r *runner, key ed25519.PrivateKey) (*Revision, map[
 		_, err = rev.AddRun(run.env, run.pub, RunReference, map[string]any{"step": m, "member": m, "counter": m == "rng"}, run.outputs)
 		must(err)
 		if m != "rng" {
-			spec.Members = append(spec.Members, ktonpkg.SpectrumMember{Name: m, Output: run.output})
+			spec.Members = append(spec.Members, ktonpkg.SpectrumMember{Name: m, Output: run.output, Model: model})
 		}
 	}
 	must(addJSON(rev, RoleSpectrum, spec, nil))
@@ -491,5 +497,88 @@ func TestStepProblems_AcrossMembers(t *testing.T) {
 	probs := s.stepProblems(map[string]bool{"a.b": true, "a": true})
 	if len(probs) != 1 || !strings.Contains(probs[0], "member a: the id a.b.c of its step b.c is taken") {
 		t.Errorf("%v", probs)
+	}
+}
+
+// The spectrum's id covers each member's ray: with another tolerance the verdict is the same bytes, and
+// the tool class is another.
+func TestSpectrum_TheModelIsTheMembersRay(t *testing.T) {
+	type built struct {
+		class string
+		model map[string]string
+		out   map[string]string
+		rev   *Revision
+	}
+	build := func(tolerance string, edit func(fit map[string]any)) built {
+		t.Helper()
+		r := newRunner(t)
+		runs := chainRuns(r)
+		runs.ByMember["fit.within"] = r.run("sh compare.sh", map[string]string{"compare.sh": compareSh, "reference.txt": "2\n", "tolerance.txt": tolerance, "candidate": "2\n"},
+			map[string]string{"ref/fit/verdict.txt": "within\n"})
+		src := chainSrc(t, edit, map[string]string{"steps/tolerance.txt": tolerance})
+		for _, k := range []string{"fit", "fit.fences", "fit.round", "fit.within"} {
+			if edit != nil { // the edit below renames the member and its steps
+				runs.ByMember["mean"+strings.NewReplacer("fit", "", "round", "r", "within", "w").Replace(k)] = runs.ByMember[k]
+				delete(runs.ByMember, k)
+			}
+		}
+		_, rev, err := BuildTool(filepath.Join(t.TempDir(), "jam-r"), testVersion, src, runs, newKey(t), Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec, err := rev.Spectrum()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := built{model: map[string]string{}, out: map[string]string{}, rev: rev}
+		if b.class, err = spec.ID(); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range spec.Members {
+			b.model[m.Name], b.out[m.Name] = m.Model, m.Output
+			if id, err := rev.MemberRayID(m.Name); err != nil || id != m.Model || !ktonpkg.IsContentHash(id) {
+				t.Errorf("%s: MemberRayID %s (%v), the spectrum says %s", m.Name, id, err, m.Model)
+			}
+		}
+		return b
+	}
+	a, again, wide := build("0.5\n", nil), build("0.5\n", nil), build("5\n", nil)
+	if a.class != again.class {
+		t.Errorf("the same source gives two classes: %s, %s", a.class, again.class)
+	}
+	if a.out["fit"] != wide.out["fit"] || a.model["fit"] == wide.model["fit"] || a.class == wide.class {
+		t.Errorf("another tolerance: outputs %s %s, rays %s %s, classes %s %s", a.out["fit"], wide.out["fit"], a.model["fit"], wide.model["fit"], a.class, wide.class)
+	}
+	if a.model["lm"] != wide.model["lm"] || a.model["lm"] == a.model["fit"] {
+		t.Errorf("lm's ray: %s and %s, fit's %s", a.model["lm"], wide.model["lm"], a.model["fit"])
+	}
+	// Names are local to a package; they do not make it another ray.
+	named := build("0.5\n", func(fit map[string]any) {
+		fit["name"] = "mean"
+		fit["steps"].([]map[string]any)[0]["id"] = "r"
+		fit["steps"].([]map[string]any)[1]["id"] = "w"
+		fit["steps"].([]map[string]any)[0]["rationale"] = "other words"
+	})
+	if named.model["mean"] != a.model["fit"] {
+		t.Errorf("the same ray under other names: %s, want %s", named.model["mean"], a.model["fit"])
+	}
+	if _, err := a.rev.MemberRayID("fit.round"); err == nil {
+		t.Error("a step that follows a member has a member ray id")
+	}
+}
+
+// A spectrum that names another ray than the package holds is found; a model that is only a name, as an
+// older spectrum may have it, is left alone.
+func TestToolProblems_TheModelMustBeTheRay(t *testing.T) {
+	for _, c := range []struct{ model, want string }{
+		{"sha256:" + strings.Repeat("0", 64), "member lm: the spectrum says its ray is"},
+		{"cars", ""},
+		{"", ""},
+	} {
+		rev, _ := olderToolWith(t, newRunner(t), newKey(t), c.model)
+		got := strings.Join(rev.ToolProblems(), "; ")
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("model %q: want %q, got %q", c.model, c.want, got)
+		}
 	}
 }

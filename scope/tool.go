@@ -321,7 +321,11 @@ func BuildTool(dir, label, src string, runs ReferenceRuns, key ed25519.PrivateKe
 			}
 		}
 		if !m.Counter {
-			spec.Members = append(spec.Members, ktonpkg.SpectrumMember{Name: m.Name, Output: last.output})
+			model, err := memberRayID(ray, m.Name)
+			if err != nil {
+				return nil, nil, err
+			}
+			spec.Members = append(spec.Members, ktonpkg.SpectrumMember{Name: m.Name, Output: last.output, Model: model})
 		}
 	}
 	facts := toolFacts{Programs: s.Programs, Hidden: s.Hidden, Command: s.Command}
@@ -865,6 +869,11 @@ func (r *Revision) ToolProblems() []string {
 				add("member %s: reference %q is no content hash", m.Name, m.Output)
 			} else if measured[m.Output] == "" {
 				add("member %s: reference %s is the output of no reference run in the package", m.Name, short(m.Output))
+			}
+			if ktonpkg.IsContentHash(m.Model) { // an older revision has no model, or a name in it
+				if id, err := memberRayID(ray, m.Name); err != nil || id != m.Model {
+					add("member %s: the spectrum says its ray is %s, the package has %s", m.Name, short(m.Model), short(id))
+				}
 			}
 		}
 		out = append(out, chainedReferenceProblems(reg, ray, spec, runOf)...)

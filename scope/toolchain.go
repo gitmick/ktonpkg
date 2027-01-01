@@ -186,6 +186,43 @@ func memberChains(ray *ktonpkg.Ray) (map[string][]*ktonpkg.Step, []string) {
 	return out, probs
 }
 
+// MemberRayID is the id of a member's ray: its steps' potentials in order. It is in the spectrum as the
+// member's model, so that the spectrum's id covers what the member's output does not show: with
+// another tolerance a comparator still says "within", and it is another class of tools.
+//
+// The member's name, the steps' names and what is said about them are not in it. The same ray in another
+// package has the same id, which is how a member is recognised across spectra.
+func (r *Revision) MemberRayID(member string) (string, error) {
+	ray, err := r.Ray()
+	if err != nil {
+		return "", err
+	}
+	return memberRayID(ray, member)
+}
+
+func memberRayID(ray *ktonpkg.Ray, member string) (string, error) {
+	chains, probs := memberChains(ray)
+	if len(probs) > 0 {
+		return "", fmt.Errorf("%s", strings.Join(probs, "; "))
+	}
+	if chains[member] == nil {
+		return "", fmt.Errorf("no member %q", member)
+	}
+	steps := []any{}
+	for _, st := range chains[member] {
+		id, err := ray.FotonID(st.ID, nil, nil)
+		if err != nil {
+			return "", err
+		}
+		steps = append(steps, id)
+	}
+	b, err := core.CanonValue(map[string]any{"format": "kton-member-ray/1", "steps": steps})
+	if err != nil {
+		return "", err
+	}
+	return core.HashBytes(b), nil
+}
+
 // ChainProblems checks that runs, one per step of the member's ray in order, are that ray: each run
 // read the step's fixed files, and each after the first read, under the step's hole, what the run
 // before it wrote. The spectrum check compares only the last output, so without this a comparator
