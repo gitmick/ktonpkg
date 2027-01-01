@@ -1,7 +1,10 @@
 // apply re-executes the NONMEM normaliser on outputs and records each application, so plankton's
 // Reproduces (and so scope spectrum-check) can reach L1 for two runs:
 //
-//	go run ./spectra/nonmem/apply [--ext | --iq <script>] <registry> <key> <file>...
+//	go run ./spectra/nonmem/apply [--out <root>] [--ext | --iq <script>] <registry> <key> <file>...
+//
+// --out keeps what the normaliser wrote for the one file given, as <root>/normalized, the path the
+// record names: scope tool takes the run of a member's step with its output from there.
 //
 // --ext applies spectra/nonmem/ext (normalize-ext.sh, nonmem@7.5.0 v1/v2) instead of
 // spectra/nonmem (normalize-nonmem.sh). --iq applies a spectra/nonmem/iq script (nonmem@7.5.0 v3 on:
@@ -31,7 +34,10 @@ import (
 )
 
 func main() {
-	args := os.Args[1:]
+	args, root := os.Args[1:], ""
+	if len(args) > 1 && args[0] == "--out" {
+		root, args = args[1], args[2:]
+	}
 	script, scriptName, application := nonmem.Script, "normalize-nonmem.sh", nonmem.Application
 	if len(args) > 0 && args[0] == "--ext" {
 		script, scriptName, application = ext.Script, "normalize-ext.sh", ext.Application
@@ -44,9 +50,12 @@ func main() {
 		args = args[2:]
 	}
 	if len(args) < 3 {
-		fail(fmt.Errorf("usage: apply [--ext | --iq <script>] <registry> <key> <file>..."))
+		fail(fmt.Errorf("usage: apply [--out <root>] [--ext | --iq <script>] <registry> <key> <file>..."))
 	}
 	regDir, keyPath, files := args[0], args[1], args[2:]
+	if root != "" && len(files) != 1 {
+		fail(fmt.Errorf("--out keeps the output of one file, got %d", len(files)))
+	}
 	raw, err := os.ReadFile(keyPath)
 	fail(err)
 	seed, err := hex.DecodeString(strings.TrimSpace(string(raw)))
@@ -74,6 +83,9 @@ func main() {
 		norm, err := os.ReadFile(filepath.Join(w, "normalized"))
 		fail(err)
 		os.RemoveAll(w)
+		if root != "" {
+			fail(os.WriteFile(filepath.Join(root, "normalized"), norm, 0o644))
+		}
 		app, err := application(core.HashBytes(in), core.HashBytes(norm))
 		fail(err)
 		spec := foton.Spec{Protocol: &foton.ProtocolSpec{Kind: app.Protocol.Kind, Descriptor: app.Protocol.Descriptor}}

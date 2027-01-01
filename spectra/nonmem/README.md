@@ -31,12 +31,19 @@ NM-OQ-2 (vendor test models) is untested: the image carries no NONMEM examples.
 
 ```
 measure.sh tool <work> <licence> <key>            # the reference run, signed; prints --run theo-run1=<id>
-scope tool <out> v1 --src spectra/nonmem/tool --registry <work>/registry --root <work>/root \
-  --pub <work>/runner.pub --run theo-run1=<id> --key <key>
+go run ./spectra/nonmem/apply --out <work>/root <work>/registry <key> <work>/root/theo-run1/run1.lst
+                                                  # the normaliser after it; prints ... -> ... <id2>
+scope tool <out> <version> --src spectra/nonmem/tool --registry <work>/registry --root <work>/root \
+  --pub <work>/runner.pub --run theo-run1=<id> --run theo-run1.normalize=<id2> --key <key>
 measure.sh tool <work2> <licence> <key>           # a candidate run
-go run ./spectra/nonmem/apply <work2>/registry <key> <work>/root/theo-run1/run1.lst <work2>/root/theo-run1/run1.lst
-scope spectrum-check <out> --registry <work2>/registry --candidate theo-run1=<hash of the candidate's run1.lst>
+go run ./spectra/nonmem/apply <work2>/registry <key> <work2>/root/theo-run1/run1.lst
+scope spectrum-check <out> --registry <work2>/registry --candidate theo-run1=<hash of the candidate's normalised listing>
 ```
+
+The member is its run and the tool-wide normaliser after it, so the reference is the normalised listing and
+the check compares bytes. In packages built before members had further steps the reference is the listing
+itself, and the check goes through applications of the normaliser to both listings. The next paragraph is
+about such a package.
 
 On 25.11.2026 on ai1: minimisation successful, OFV 133.202254503871, the candidate fulfilled the spectrum
 via the normaliser (L1), and NM-IQ-1, NM-IQ-2, NM-OQ-1 passed. The raw outputs equal robert1's runs of
