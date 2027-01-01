@@ -54,10 +54,12 @@ func (r *runner) root() string     { return filepath.Join(r.dir, "root") }
 func (r *runner) run(cmd string, inputs, outputs map[string]string) string {
 	r.t.Helper()
 	spec := foton.Spec{Protocol: &foton.ProtocolSpec{Kind: "script", Descriptor: map[string]any{"cmd": cmd}}}
-	for p, body := range inputs {
-		spec.Inputs = append(spec.Inputs, foton.FileSpec{Path: p, Hash: core.HashBytes([]byte(body))})
+	// Sorted, so the same run is the same record: a map's order would change the signed bytes.
+	for _, p := range sortedKeys(inputs) {
+		spec.Inputs = append(spec.Inputs, foton.FileSpec{Path: p, Hash: core.HashBytes([]byte(inputs[p]))})
 	}
-	for p, body := range outputs {
+	for _, p := range sortedKeys(outputs) {
+		body := outputs[p]
 		spec.Outputs = append(spec.Outputs, foton.FileSpec{Path: p, Hash: core.HashBytes([]byte(body))})
 		f := filepath.Join(r.root(), filepath.FromSlash(p))
 		os.MkdirAll(filepath.Dir(f), 0o755)
@@ -111,11 +113,11 @@ func toolSrc(t *testing.T, edit func(m map[string]any), files map[string]string)
 	raw, _ := json.MarshalIndent(manifest, "", "  ")
 	all := map[string]string{
 		"tool.json":             string(raw),
-		"members/lm.R":          "print(coef(lm(dist ~ speed, cars)))\n",
-		"members/fit.R":         "d <- read.csv('data.csv'); print(mean(d$x))\n",
-		"members/data.csv":      "x\n1\n2\n",
-		"members/rng.R":         "print(runif(1))\n",
-		"normalizer/fences.R":   "writeLines(grep('^time', readLines(commandArgs(TRUE)[1]), invert=TRUE, value=TRUE), commandArgs(TRUE)[2])\n",
+		"members/lm.R":          lmR,
+		"members/fit.R":         fitR,
+		"members/data.csv":      dataCSV,
+		"members/rng.R":         rngR,
+		"normalizer/fences.R":   fencesR,
 		"requirements/URS-1.md": "---\nkey: URS-1\n---\n# Linear models give R's coefficients\n",
 		"requirements/URS-2.md": "---\nkey: URS-2\n---\n# Random numbers are not reproducible without a seed\n",
 		"requirements/URS-3.md": "---\nkey: URS-3\n---\n# Nobody tests this yet\n",
@@ -137,13 +139,27 @@ func toolSrc(t *testing.T, edit func(m map[string]any), files map[string]string)
 	return src
 }
 
-// referenceRuns measures the three members once each.
+// The scripts the runs below read; a run is checked against the file of its step.
+const (
+	lmR     = "print(coef(lm(dist ~ speed, cars)))\n"
+	fitR    = "d <- read.csv('data.csv'); print(mean(d$x))\n"
+	dataCSV = "x\n1\n2\n"
+	rngR    = "print(runif(1))\n"
+	fencesR = "writeLines(grep('^time', readLines(commandArgs(TRUE)[1]), invert=TRUE, value=TRUE), commandArgs(TRUE)[2])\n"
+)
+
+// referenceRuns measures the three members once each, and the tool-wide normaliser after each.
 func referenceRuns(r *runner) ReferenceRuns {
-	return ReferenceRuns{Registry: r.registry(), Root: r.root(), Pub: r.pub, ByMember: map[string]string{
-		"lm":  r.run("Rscript lm.R", map[string]string{"lm.R": "x"}, map[string]string{"ref/lm/lm.out": "(Intercept) -17.58 speed 3.93\n"}),
-		"fit": r.run("Rscript fit.R", map[string]string{"fit.R": "y"}, map[string]string{"ref/fit/fit.out": "1.5\n"}),
-		"rng": r.run("Rscript rng.R", map[string]string{"rng.R": "z"}, map[string]string{"ref/rng/rng.out": "0.2875775\n"}),
+	runs := ReferenceRuns{Registry: r.registry(), Root: r.root(), Pub: r.pub, ByMember: map[string]string{
+		"lm":  r.run("Rscript lm.R", map[string]string{"lm.R": lmR}, map[string]string{"ref/lm/lm.out": "(Intercept) -17.58 speed 3.93\ntime 0.1\n"}),
+		"fit": r.run("Rscript fit.R", map[string]string{"fit.R": fitR, "data.csv": dataCSV}, map[string]string{"ref/fit/fit.out": "1.5\ntime 0.2\n"}),
+		"rng": r.run("Rscript rng.R", map[string]string{"rng.R": rngR}, map[string]string{"ref/rng/rng.out": "0.2875775\ntime 0.3\n"}),
 	}}
+	for m, out := range map[string][2]string{"lm": {"(Intercept) -17.58 speed 3.93\n", "time 0.1\n"}, "fit": {"1.5\n", "time 0.2\n"}, "rng": {"0.2875775\n", "time 0.3\n"}} {
+		runs.ByMember[m+".fences"] = r.run("Rscript fences.R", map[string]string{"fences.R": fencesR, "output": out[0] + out[1]},
+			map[string]string{"ref/" + m + "/normalized.out": out[0]})
+	}
+	return runs
 }
 
 func TestBuildTool_BuildsAQualifiableToolPackage(t *testing.T) {
@@ -168,9 +184,8 @@ func TestBuildTool_BuildsAQualifiableToolPackage(t *testing.T) {
 		t.Fatalf("spectrum %+v (%v): want lm and fit, not the counter-case", spec, err)
 	}
 	ray, _ := rev.Ray()
-	norm, _ := ray.Foton("fences", nil, nil)
-	if spec.Normalizer != norm.Protocol.Ref {
-		t.Errorf("normalizer %s, want the fences step's ref %s", spec.Normalizer, norm.Protocol.Ref)
+	if spec.Normalizer != "" {
+		t.Errorf("the spectrum names the normalizer %s; it is a step of each member", spec.Normalizer)
 	}
 	if id, err := spec.ID(); err != nil || !strings.HasPrefix(id, "sha256:") {
 		t.Errorf("spectrum id %q (%v)", id, err)
@@ -190,8 +205,8 @@ func TestBuildTool_BuildsAQualifiableToolPackage(t *testing.T) {
 		t.Errorf("invocation %+v (%v)", call, err)
 	}
 	recs, err := rev.ReferenceRecords()
-	if err != nil || len(recs) != 3 {
-		t.Errorf("reference records: %d (%v), want the three runs", len(recs), err)
+	if err != nil || len(recs) != 6 {
+		t.Errorf("reference records: %d (%v), want the three runs and the normaliser after each", len(recs), err)
 	}
 	for _, st := range ray.Steps {
 		if st.ID == "fit" && len(st.Verifies) != 2 {
@@ -370,7 +385,7 @@ func TestBuildTool_OutputInTheFrameAndAnOwnNormalizer(t *testing.T) {
 		t.Fatalf("argv: %+v %v", call, err)
 	}
 	ray, _ := r.Ray()
-	st := ray.Step("fences")
+	st := ray.Step("lm.fences")
 	if st == nil || st.Protocol.Image != busybox || st.Protocol.Command.Args != "sh\n<command-file>\noutput\nnormalized.out" {
 		t.Fatalf("the normaliser step: %+v", st)
 	}

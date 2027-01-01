@@ -290,7 +290,7 @@ func main() {
 		args, pub := flag(args, "--pub")
 		args, runs := multiFlag(args, "--run")
 		if len(args) != 2 || src == "" || regDir == "" || root == "" || pub == "" || len(runs) == 0 {
-			fail("scope tool <out> <label> --src <dir> --registry <dir> --root <dir> --pub <file> --run <member>=<foton-id>... --key <key>")
+			fail("scope tool <out> <label> --src <dir> --registry <dir> --root <dir> --pub <file> --run <member>[.<step>]=<foton-id>... --key <key>")
 		}
 		p, r, err := scope.BuildTool(args[0], args[1], src,
 			scope.ReferenceRuns{Registry: regDir, Root: root, Pub: pub, ByMember: pairs(runs)}, key(keyPath), scope.Options{})
@@ -299,8 +299,10 @@ func main() {
 		check(err)
 		sid, err := spec.ID()
 		check(err)
+		norm, err := r.ToolWideNormalizer()
+		check(err)
 		emit(map[string]any{"package": p.ID, "name": p.Name, "revision": r.ID, "spectrum": sid,
-			"normalizer": spec.Normalizer, "members": len(spec.Members), "problems": p.Verify()})
+			"normalizer": norm, "members": len(spec.Members), "problems": p.Verify()})
 	case "coverage":
 		args, resultPath := flag(args, "--result")
 		if len(args) < 1 || len(args) > 2 {

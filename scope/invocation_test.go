@@ -47,8 +47,8 @@ func TestInvocations_MembersCountersAndNormalizerFromThePackage(t *testing.T) {
 		fit.Output != "fit.out" || strings.Join(fit.Argv, " ") != "Rscript fit.R" || fit.Image != testToolImage {
 		t.Errorf("fit %+v", fit)
 	}
-	if fit.Reference == nil || fit.Reference.Output != refOut["fit"] || fit.Reference.Run != rr.ByMember["fit"] {
-		t.Errorf("fit reference %+v, want output %s run %s", fit.Reference, refOut["fit"], rr.ByMember["fit"])
+	if fit.Reference == nil || fit.Reference.Output != refOut["fit"] || fit.Reference.Run != rr.ByMember["fit.fences"] {
+		t.Errorf("fit reference %+v, want output %s run %s", fit.Reference, refOut["fit"], rr.ByMember["fit.fences"])
 	}
 	// The call agrees with MemberInvocation, which other backends use.
 	call, _ := rev.MemberInvocation("fit")
@@ -60,12 +60,20 @@ func TestInvocations_MembersCountersAndNormalizerFromThePackage(t *testing.T) {
 		t.Errorf("lm inputs %#v, want an empty list", lm.Inputs)
 	}
 	rng := byName["rng"]
-	if rng.Kind != "counter" || rng.Reference == nil || rng.Reference.Run != rr.ByMember["rng"] || rng.Reference.Output == "" {
+	if rng.Kind != "counter" || rng.Reference == nil || rng.Reference.Run != rr.ByMember["rng.fences"] || rng.Reference.Output == "" {
 		t.Errorf("counter rng %+v / %+v", rng, rng.Reference)
 	}
-	if norm == nil || norm.ID != "fences" || norm.Hole != "output" || norm.CommandFile.Slot != "fences.R" ||
-		len(norm.Inputs) != 0 || norm.Output != "normalized.out" {
-		t.Errorf("normalizer %+v", norm)
+	if norm != nil {
+		t.Errorf("a normaliser beside the members: %+v", norm)
+	}
+	for _, inv := range invs {
+		if len(inv.Then) != 1 {
+			t.Fatalf("%s: steps after the run %+v, want the tool-wide normaliser", inv.Name, inv.Then)
+		}
+		if n := inv.Then[0]; n.ID != inv.Name+".fences" || n.Hole != "output" || n.CommandFile.Slot != "fences.R" ||
+			len(n.Inputs) != 0 || n.Output != "normalized.out" || strings.Join(n.Argv, " ") != "Rscript fences.R output normalized.out" {
+			t.Errorf("%s: normalizer %+v", inv.Name, n)
+		}
 	}
 }
 
